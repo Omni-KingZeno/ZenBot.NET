@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using PKHeX.Core;
@@ -9,17 +10,29 @@ namespace SysBot.Pokemon.WinForms;
 public sealed partial class Main : Form
 {
     private readonly List<PokeBotState> Bots = [];
-    private readonly IPokeBotRunner RunningEnvironment;
+    private readonly Dictionary<ProgramMode, IPokeBotRunner> Runners = [];
+    private readonly ConcurrentDictionary<string, ProgramMode> BotModeLookup = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<PokeRoutineExecutorBase, ProgramMode> ActiveBotModes = new();
     private readonly ProgramConfig Config = Program.Config;
+    private readonly SharedHubView SharedHub;
+    private readonly string BaseTitle;
+    private TextBoxForwarder? LogForwarder;
+    private bool ControlsLoaded;
+    private bool IsAnyRunning => Runners.Values.Any(r => r.IsRunning);
 
     public Main()
     {
         InitializeComponent();
+        BaseTitle = Text;
+        SharedHub = new SharedHubView(Config.Hub);
+        LogUtil.GameTagResolver = ResolveGameTag;
 
-        RunningEnvironment = GetRunner(Config);
+        Config.EnsurePrimaryHubSynced();
+        _ = GetOrCreateRunner(Config.Hub.Mode);
         {
             foreach (var bot in Config.Bots)
             {
+                bot.Mode ??= Config.Hub.Mode;
                 bot.Initialize();
                 AddBot(bot);
             }
@@ -36,7 +49,7 @@ public sealed partial class Main : Form
 
         RTB_Logs.MaxLength = 32_767; // character length
         LoadControls();
-        Text = $"{Text} ({Config.Hub.Mode})";
+        UpdateTitle();
         Task.Run(BotMonitor);
 
         InitUtil.InitializeStubs(Config.Hub.Mode);
@@ -141,17 +154,123 @@ public sealed partial class Main : Form
     {
         base.ScaleControl(factor, specified);
         TC_Main.ItemSize = new((int)(TC_Main.ItemSize.Width * factor.Width), (int)(TC_Main.ItemSize.Height * factor.Height));
+        TC_Hub.ItemSize = new((int)(TC_Hub.ItemSize.Width * factor.Height), (int)(TC_Hub.ItemSize.Height * factor.Width));
+        TC_Logs.ItemSize = new((int)(TC_Logs.ItemSize.Width * factor.Height), (int)(TC_Logs.ItemSize.Height * factor.Width));
     }
 
 
-    private static IPokeBotRunner GetRunner(ProgramConfig cfg) => cfg.Hub.Mode switch
+    private const int SharedHubIndex = -1;
+    private const int AllLogsIndex = -1;
+
+    private ProgramMode GetBotMode(PokeBotState cfg) => cfg.Mode ?? Config.Hub.Mode;
+
+    private ProgramMode? ResolveBotMode(string identity)
     {
-        ProgramMode.LGPE => new PokeBotRunnerImpl<PB7>(cfg.Hub, new BotFactory7LGPE()),
-        ProgramMode.SWSH => new PokeBotRunnerImpl<PK8>(cfg.Hub, new BotFactory8SWSH()),
-        ProgramMode.BDSP => new PokeBotRunnerImpl<PB8>(cfg.Hub, new BotFactory8BS()),
-        ProgramMode.LA   => new PokeBotRunnerImpl<PA8>(cfg.Hub, new BotFactory8LA()),
-        ProgramMode.SV   => new PokeBotRunnerImpl<PK9>(cfg.Hub, new BotFactory9SV()),
-        ProgramMode.LZA  => new PokeBotRunnerImpl<PA9>(cfg.Hub, new BotFactory9LZA()),
+        if (string.IsNullOrWhiteSpace(identity))
+            return null;
+
+        if (BotModeLookup.TryGetValue(identity, out var mode))
+            return mode;
+
+        // Connection.Label changes at runtime.
+        foreach (var (bot, botMode) in ActiveBotModes)
+        {
+            if (identity.Equals(bot.Connection.Label, StringComparison.OrdinalIgnoreCase)
+                || identity.Equals(bot.Connection.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                BotModeLookup[identity] = botMode;
+                return botMode;
+            }
+        }
+
+        if (Enum.TryParse<ProgramMode>(identity, ignoreCase: true, out var parsed))
+            return parsed;
+
+        var open = identity.IndexOf('[');
+        var close = open >= 0 ? identity.IndexOf(']', open + 1) : -1;
+        if (close > open + 1 && Enum.TryParse<ProgramMode>(identity.AsSpan(open + 1, close - open - 1), ignoreCase: true, out var bracketed))
+            return bracketed;
+
+        if (!string.IsNullOrWhiteSpace(LogUtil.CurrentGame) && Enum.TryParse<ProgramMode>(LogUtil.CurrentGame, ignoreCase: true, out var ambient))
+            return ambient;
+
+        return null;
+    }
+
+    private string? ResolveGameTag(string identity) => ResolveBotMode(identity)?.ToString();
+
+    private void RegisterBotLogIdentity(PokeRoutineExecutorBase bot, ProgramMode mode)
+    {
+        ActiveBotModes[bot] = mode;
+        if (!string.IsNullOrWhiteSpace(bot.Connection.Name))
+            BotModeLookup[bot.Connection.Name] = mode;
+        if (!string.IsNullOrWhiteSpace(bot.Connection.Label))
+            BotModeLookup[bot.Connection.Label] = mode;
+    }
+
+    private void UnregisterBotLogIdentity(PokeRoutineExecutorBase? bot)
+    {
+        if (bot is null)
+            return;
+        ActiveBotModes.TryRemove(bot, out _);
+        if (!string.IsNullOrWhiteSpace(bot.Connection.Name))
+            BotModeLookup.TryRemove(bot.Connection.Name, out _);
+        if (!string.IsNullOrWhiteSpace(bot.Connection.Label))
+            BotModeLookup.TryRemove(bot.Connection.Label, out _);
+    }
+
+    private IPokeBotRunner GetOrCreateRunner(ProgramMode mode)
+    {
+        if (Runners.TryGetValue(mode, out var existing))
+            return existing;
+
+        var hubCfg = Config.BuildHubConfig(mode);
+        var runner = CreateRunner(hubCfg);
+        Runners[mode] = runner;
+        return runner;
+    }
+
+    private IEnumerable<IPokeBotRunner> GetActiveRunners()
+    {
+        var modes = new HashSet<ProgramMode>(Bots.Select(GetBotMode));
+        foreach (var (mode, gameHub) in Config.GameHubs)
+        {
+            if (!string.IsNullOrWhiteSpace(gameHub.Token))
+                modes.Add(mode);
+        }
+
+        if (modes.Count == 0)
+            modes.Add(Config.Hub.Mode);
+
+        return modes.OrderBy(z => z).Select(GetOrCreateRunner);
+    }
+
+    private static bool SupportsRoutine(ProgramMode mode, PokeRoutineType routine) => mode switch
+    {
+        ProgramMode.LGPE => new BotFactory7LGPE().SupportsRoutine(routine),
+        ProgramMode.SWSH => new BotFactory8SWSH().SupportsRoutine(routine),
+        ProgramMode.BDSP => new BotFactory8BS().SupportsRoutine(routine),
+        ProgramMode.LA   => new BotFactory8LA().SupportsRoutine(routine),
+        ProgramMode.SV   => new BotFactory9SV().SupportsRoutine(routine),
+        ProgramMode.LZA  => new BotFactory9LZA().SupportsRoutine(routine),
+        _ => false,
+    };
+
+    private void UpdateTitle()
+    {
+        var modes = Bots.Select(GetBotMode).Distinct().OrderBy(z => z).ToList();
+        var suffix = modes.Count == 0 ? Config.Hub.Mode.ToString() : string.Join(", ", modes);
+        Text = $"{BaseTitle} ({suffix})";
+    }
+
+    private static IPokeBotRunner CreateRunner(PokeTradeHubConfig hub) => hub.Mode switch
+    {
+        ProgramMode.LGPE => new PokeBotRunnerImpl<PB7>(hub, new BotFactory7LGPE()),
+        ProgramMode.SWSH => new PokeBotRunnerImpl<PK8>(hub, new BotFactory8SWSH()),
+        ProgramMode.BDSP => new PokeBotRunnerImpl<PB8>(hub, new BotFactory8BS()),
+        ProgramMode.LA   => new PokeBotRunnerImpl<PA8>(hub, new BotFactory8LA()),
+        ProgramMode.SV   => new PokeBotRunnerImpl<PK9>(hub, new BotFactory9SV()),
+        ProgramMode.LZA  => new PokeBotRunnerImpl<PA9>(hub, new BotFactory9LZA()),
         _ => throw new IndexOutOfRangeException("Unsupported mode."),
     };
 
@@ -176,14 +295,19 @@ public sealed partial class Main : Form
 
     private void LoadControls()
     {
-        PG_Hub.SelectedObject = RunningEnvironment.Config;
+        var modes = Enum.GetValues<ProgramMode>();
+        var gameList = modes.Select(z => new ComboItem(z.ToString(), (int)z)).ToArray();
+        CB_Game.DisplayMember = nameof(ComboItem.Text);
+        CB_Game.ValueMember = nameof(ComboItem.Value);
+        CB_Game.DataSource = gameList;
+        CB_Game.SelectedValue = (int)Config.Hub.Mode;
 
-        var routines = Enum.GetValues<PokeRoutineType>().Where(z => RunningEnvironment.SupportsRoutine(z));
-        var list = routines.Select(z => new ComboItem(z.ToString(), (int)z)).ToArray();
-        CB_Routine.DisplayMember = nameof(ComboItem.Text);
-        CB_Routine.ValueMember = nameof(ComboItem.Value);
-        CB_Routine.DataSource = list;
-        CB_Routine.SelectedValue = (int)PokeRoutineType.FlexTrade; // default option
+        LogForwarder = new TextBoxForwarder(RTB_Logs, ResolveBotMode);
+        LogUtil.Forwarders.Add(LogForwarder);
+
+        ControlsLoaded = true;
+        RefreshGameTabs();
+        RefreshRoutineOptions(Config.Hub.Mode);
 
         var protocols = Enum.GetValues<SwitchProtocol>();
         var listP = protocols.Select(z => new ComboItem(z.ToString(), (int)z)).ToArray();
@@ -191,8 +315,139 @@ public sealed partial class Main : Form
         CB_Protocol.ValueMember = nameof(ComboItem.Value);
         CB_Protocol.DataSource = listP;
         CB_Protocol.SelectedIndex = (int)SwitchProtocol.WiFi; // default option
+    }
 
-        LogUtil.Forwarders.Add(new TextBoxForwarder(RTB_Logs));
+    private ProgramMode[] GetDisplayedGameModes()
+    {
+        var modes = new HashSet<ProgramMode>(Bots.Select(GetBotMode));
+        foreach (var (mode, runner) in Runners)
+        {
+            if (runner.IsRunning || runner.RunOnce)
+                modes.Add(mode);
+        }
+
+        if (modes.Count == 0)
+            modes.Add(Config.Hub.Mode);
+
+        return [.. modes.OrderBy(z => z)];
+    }
+
+    private void RefreshGameTabs()
+    {
+        if (!ControlsLoaded)
+            return;
+
+        var modes = GetDisplayedGameModes();
+        RefreshVerticalTabs(TC_Hub, PG_Hub, "Shared", SharedHubIndex, modes, TC_Hub_SelectedIndexChanged);
+        RefreshVerticalTabs(TC_Logs, RTB_Logs, "All", AllLogsIndex, modes, TC_Logs_SelectedIndexChanged);
+    }
+
+    private static void RefreshVerticalTabs(
+        VerticalTabControl tc,
+        Control content,
+        string firstLabel,
+        int firstTag,
+        ProgramMode[] modes,
+        EventHandler selectionChanged)
+    {
+        var prevTag = tc.SelectedTab?.Tag is int t ? t : firstTag;
+
+        tc.SelectedIndexChanged -= selectionChanged;
+        try
+        {
+            content.Parent?.Controls.Remove(content);
+            tc.TabPages.Clear();
+
+            static TabPage CreatePage(string text, int tag)
+            {
+                var page = new TabPage(text) { Tag = tag, Padding = new Padding(0) };
+                if (Program.IsDarkTheme)
+                {
+                    page.BackColor = Color.FromArgb(32, 32, 32);
+                    page.UseVisualStyleBackColor = false;
+                }
+                return page;
+            }
+
+            tc.TabPages.Add(CreatePage(firstLabel, firstTag));
+            foreach (var mode in modes)
+                tc.TabPages.Add(CreatePage(mode.ToString(), (int)mode));
+
+            var targetIndex = 0;
+            for (int i = 0; i < tc.TabPages.Count; i++)
+            {
+                if (tc.TabPages[i].Tag is int tag && tag == prevTag)
+                {
+                    targetIndex = i;
+                    break;
+                }
+            }
+
+            tc.SelectedIndex = targetIndex;
+        }
+        finally
+        {
+            tc.SelectedIndexChanged += selectionChanged;
+        }
+
+        selectionChanged(tc, EventArgs.Empty);
+    }
+
+    private void RefreshRoutineOptions(ProgramMode mode)
+    {
+        var previous = CB_Routine.SelectedValue is int v ? (PokeRoutineType)v : PokeRoutineType.FlexTrade;
+        var routines = Enum.GetValues<PokeRoutineType>().Where(z => SupportsRoutine(mode, z)).ToArray();
+        var list = routines.Select(z => new ComboItem(z.ToString(), (int)z)).ToArray();
+        CB_Routine.DisplayMember = nameof(ComboItem.Text);
+        CB_Routine.ValueMember = nameof(ComboItem.Value);
+        CB_Routine.DataSource = list;
+
+        if (routines.Contains(previous))
+            CB_Routine.SelectedValue = (int)previous;
+        else if (routines.Contains(PokeRoutineType.FlexTrade))
+            CB_Routine.SelectedValue = (int)PokeRoutineType.FlexTrade;
+        else if (routines.Length > 0)
+            CB_Routine.SelectedIndex = 0;
+    }
+
+    private void CB_Game_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (CB_Game.SelectedValue is int val)
+            RefreshRoutineOptions((ProgramMode)val);
+    }
+
+    private void TC_Hub_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        var page = TC_Hub.SelectedTab;
+        if (page?.Tag is not int val)
+            return;
+
+        if (PG_Hub.Parent != page)
+            page.Controls.Add(PG_Hub);
+
+        if (val == SharedHubIndex)
+        {
+            PG_Hub.SelectedObject = SharedHub;
+            InitUtil.UpdateSpeciesVersion(Config.Hub.Mode);
+            return;
+        }
+
+        var mode = (ProgramMode)val;
+        PG_Hub.SelectedObject = Config.GetGameHubSettings(mode);
+        InitUtil.UpdateSpeciesVersion(mode);
+    }
+
+    private void TC_Logs_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        var page = TC_Logs.SelectedTab;
+        if (page?.Tag is not int val)
+            return;
+
+        if (RTB_Logs.Parent != page)
+            page.Controls.Add(RTB_Logs);
+
+        ProgramMode? filter = val == AllLogsIndex ? null : (ProgramMode)val;
+        LogForwarder?.SetFilter(filter);
     }
 
     private ProgramConfig GetCurrentConfiguration()
@@ -204,20 +459,23 @@ public sealed partial class Main : Form
     private void Main_FormClosing(object sender, FormClosingEventArgs e)
     {
         SaveCurrentConfig();
-        var bots = RunningEnvironment;
-        if (!bots.IsRunning)
+        if (!IsAnyRunning)
             return;
 
         async Task WaitUntilNotRunning()
         {
-            while (bots.IsRunning)
+            while (IsAnyRunning)
                 await Task.Delay(10).ConfigureAwait(false);
         }
 
         // Try to let all bots hard-stop before ending execution of the entire program.
         WindowState = FormWindowState.Minimized;
         ShowInTaskbar = false;
-        bots.StopAll();
+        foreach (var runner in Runners.Values)
+        {
+            if (runner.IsRunning)
+                runner.StopAll();
+        }
         Task.WhenAny(WaitUntilNotRunning(), Task.Delay(5_000)).ConfigureAwait(true).GetAwaiter().GetResult();
     }
 
@@ -247,7 +505,12 @@ public sealed partial class Main : Form
     private void StartAll(bool sendStartCommand = true)
     {
         LogUtil.LogInfo("Starting all bots...", "Form");
-        RunningEnvironment.InitializeStart();
+        foreach (var runner in GetActiveRunners())
+        {
+            Config.SyncHubConfig(runner.Config);
+            runner.InitializeStart();
+        }
+        RefreshGameTabs();
         if (sendStartCommand)
             SendAll(BotControlCommand.Start);
         Tab_Logs.Select();
@@ -263,8 +526,8 @@ public sealed partial class Main : Form
 
     private void B_Stop_Click(object sender, EventArgs e)
     {
-        var env = RunningEnvironment;
-        if (!env.IsRunning && (ModifierKeys & Keys.Alt) == 0)
+        var running = IsAnyRunning;
+        if (!running && (ModifierKeys & Keys.Alt) == 0)
         {
             WinFormsUtil.Alert("Nothing is currently running.");
             return;
@@ -274,7 +537,7 @@ public sealed partial class Main : Form
 
         if ((ModifierKeys & Keys.Control) != 0 || (ModifierKeys & Keys.Shift) != 0) // either, because remembering which can be hard
         {
-            if (env.IsRunning)
+            if (running)
             {
                 WinFormsUtil.Alert("Commanding all bots to Idle.", "Press Stop (without a modifier key) to hard-stop and unlock control, or press Stop with the modifier key again to resume.");
                 cmd = BotControlCommand.Idle;
@@ -290,7 +553,7 @@ public sealed partial class Main : Form
 
     private void B_RebootStop_Click(object sender, EventArgs e)
     {
-        if (RunningEnvironment.IsRunning)
+        if (IsAnyRunning)
         {
             B_Stop_Click(sender, e);
             Task.Run(async () => { await Task.Delay(3_000).ConfigureAwait(false); });
@@ -298,7 +561,11 @@ public sealed partial class Main : Form
 
         SaveCurrentConfig();
         LogUtil.LogInfo("Restarting all the consoles...", "Form");
-        RunningEnvironment.InitializeStart();
+        foreach (var runner in GetActiveRunners())
+        {
+            Config.SyncHubConfig(runner.Config);
+            runner.InitializeStart();
+        }
         SendAll(BotControlCommand.RebootAndStop);
         Tab_Logs.Select();
 
@@ -331,20 +598,24 @@ public sealed partial class Main : Form
         if (Bots.Any(z => z.Connection.Equals(cfg.Connection)))
             return false;
 
+        var mode = GetBotMode(cfg);
+        cfg.Mode = mode;
+        var runner = GetOrCreateRunner(mode);
+
         PokeRoutineExecutorBase newBot;
         try
         {
-            Console.WriteLine($"Current Mode ({Config.Hub.Mode}) does not support this type of bot ({cfg.CurrentRoutineType}).");
-            newBot = RunningEnvironment.CreateBotFromConfig(cfg);
+            newBot = runner.CreateBotFromConfig(cfg);
         }
         catch
         {
+            Console.WriteLine($"Mode ({mode}) does not support this type of bot ({cfg.CurrentRoutineType}).");
             return false;
         }
 
         try
         {
-            RunningEnvironment.Add(newBot);
+            runner.Add(newBot);
         }
         catch (ArgumentException ex)
         {
@@ -352,15 +623,18 @@ public sealed partial class Main : Form
             return false;
         }
 
-        AddBotControl(cfg);
+        RegisterBotLogIdentity(newBot, mode);
+        AddBotControl(runner, cfg);
         Bots.Add(cfg);
+        UpdateTitle();
+        RefreshGameTabs();
         return true;
     }
 
-    private void AddBotControl(PokeBotState cfg)
+    private void AddBotControl(IPokeBotRunner runner, PokeBotState cfg)
     {
         var row = new BotController { Width = FLP_Bots.Width, Anchor = AnchorStyles.Left | AnchorStyles.Right };
-        row.Initialize(RunningEnvironment, cfg);
+        row.Initialize(runner, cfg);
         FLP_Bots.Controls.Add(row);
         FLP_Bots.SetFlowBreak(row, true);
         row.AddClickHandler(() =>
@@ -369,14 +643,18 @@ public sealed partial class Main : Form
             TB_IP.Text = details.IP;
             NUD_Port.Text = details.Port.ToString();
             CB_Protocol.SelectedIndex = (int)details.Protocol;
+            CB_Game.SelectedValue = (int)GetBotMode(cfg);
             CB_Routine.SelectedValue = (int)cfg.InitialRoutine;
         });
 
         row.Remove += (s, e) =>
         {
+            UnregisterBotLogIdentity(runner.GetBot(row.State)?.Bot as PokeRoutineExecutorBase);
             Bots.Remove(row.State);
-            RunningEnvironment.Remove(row.State, !RunningEnvironment.Config.SkipConsoleBotCreation);
+            runner.Remove(row.State, !runner.Config.SkipConsoleBotCreation);
             FLP_Bots.Controls.Remove(row);
+            UpdateTitle();
+            RefreshGameTabs();
         };
     }
 
@@ -387,7 +665,11 @@ public sealed partial class Main : Form
         var cfg = BotConfigUtil.GetConfig<SwitchConnectionConfig>(ip, port);
         cfg.Protocol = (SwitchProtocol)WinFormsUtil.GetIndex(CB_Protocol);
 
-        var pk = new PokeBotState { Connection = cfg };
+        var pk = new PokeBotState
+        {
+            Connection = cfg,
+            Mode = (ProgramMode)WinFormsUtil.GetIndex(CB_Game),
+        };
         var type = (PokeRoutineType)WinFormsUtil.GetIndex(CB_Routine);
         pk.Initialize(type);
         return pk;
@@ -441,7 +723,7 @@ public sealed partial class Main : Form
     /// </summary>
     private async Task<string> ApplyRemoteUpdateAsync(UpdateBridge.PendingUpdateNotice notice)
     {
-        var wasRunning = RunningEnvironment.IsRunning;
+        var wasRunning = IsAnyRunning;
         var failure = "unknown error";
         try
         {
@@ -459,9 +741,13 @@ public sealed partial class Main : Form
 
             if (wasRunning)
             {
-                RunningEnvironment.StopAll();
+                foreach (var runner in Runners.Values)
+                {
+                    if (runner.IsRunning)
+                        runner.StopAll();
+                }
                 var sw = Stopwatch.StartNew();
-                while (RunningEnvironment.IsRunning && sw.Elapsed < TimeSpan.FromSeconds(15))
+                while (IsAnyRunning && sw.Elapsed < TimeSpan.FromSeconds(15))
                     await Task.Delay(100).ConfigureAwait(true);
             }
 

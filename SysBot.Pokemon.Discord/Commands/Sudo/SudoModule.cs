@@ -13,7 +13,7 @@ public class SudoModule<T> : ModuleBase<SocketCommandContext> where T : PKM, new
     {
         var users = Context.Message.MentionedUsers;
         var objects = users.Select(GetReference);
-        SysCordSettings.Settings.UserBlacklist.AddIfNew(objects);
+        SysCord<T>.Runner.Hub.Config.Discord.UserBlacklist.AddIfNew(objects);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -22,7 +22,7 @@ public class SudoModule<T> : ModuleBase<SocketCommandContext> where T : PKM, new
     [RequireSudo]
     public async Task BlackListUserComment([Summary("Discord user ID")]ulong id, [Summary("Comment")][Remainder] string comment)
     {
-        var obj = SysCordSettings.Settings.UserBlacklist.List.Find(z => z.ID == id);
+        var obj = SysCord<T>.Runner.Hub.Config.Discord.UserBlacklist.List.Find(z => z.ID == id);
         if (obj is null)
         {
             await ReplyAsync($"Unable to find a user with that ID ({id}).").ConfigureAwait(false);
@@ -41,7 +41,7 @@ public class SudoModule<T> : ModuleBase<SocketCommandContext> where T : PKM, new
     {
         var users = Context.Message.MentionedUsers;
         var objects = users.Select(GetReference);
-        SysCordSettings.Settings.UserBlacklist.RemoveAll(z => objects.Any(o => o.ID == z.ID));
+        SysCord<T>.Runner.Hub.Config.Discord.UserBlacklist.RemoveAll(z => objects.Any(o => o.ID == z.ID));
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -52,7 +52,7 @@ public class SudoModule<T> : ModuleBase<SocketCommandContext> where T : PKM, new
     {
         var IDs = GetIDs(content);
         var objects = IDs.Select(GetReference);
-        SysCordSettings.Settings.UserBlacklist.AddIfNew(objects);
+        SysCord<T>.Runner.Hub.Config.Discord.UserBlacklist.AddIfNew(objects);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -62,7 +62,7 @@ public class SudoModule<T> : ModuleBase<SocketCommandContext> where T : PKM, new
     public async Task UnBlackListIDs([Summary("Comma Separated Discord IDs")][Remainder] string content)
     {
         var IDs = GetIDs(content);
-        SysCordSettings.Settings.UserBlacklist.RemoveAll(z => IDs.Any(o => o == z.ID));
+        SysCord<T>.Runner.Hub.Config.Discord.UserBlacklist.RemoveAll(z => IDs.Any(o => o == z.ID));
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -72,7 +72,7 @@ public class SudoModule<T> : ModuleBase<SocketCommandContext> where T : PKM, new
     [RequireSudo]
     public async Task PrintBlacklist()
     {
-        var lines = SysCordSettings.Settings.UserBlacklist.Summarize();
+        var lines = SysCord<T>.Runner.Hub.Config.Discord.UserBlacklist.Summarize();
         var msg = string.Join("\n", lines);
         await ReplyAsync(Format.Code(msg)).ConfigureAwait(false);
     }

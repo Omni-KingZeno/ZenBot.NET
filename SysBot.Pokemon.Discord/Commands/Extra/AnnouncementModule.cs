@@ -106,7 +106,7 @@ public partial class AnnouncementModule<T> : ModuleBase<SocketCommandContext> wh
 
         foreach (var guild in Context.Client.Guilds)
         {
-            var whitelistedChannels = guild.TextChannels.Where(c => SysCordSettings.Settings.ChannelWhitelist.Contains(c.Id));
+            var whitelistedChannels = guild.TextChannels.Where(c => SysCord<T>.Runner.Hub.Config.Discord.ChannelWhitelist.Contains(c.Id));
 
             foreach (var channel in whitelistedChannels)
             {

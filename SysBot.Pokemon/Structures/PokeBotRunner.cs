@@ -6,6 +6,7 @@ namespace SysBot.Pokemon;
 public interface IPokeBotRunner
 {
     PokeTradeHubConfig Config { get; }
+    ProgramMode Mode { get; }
     bool RunOnce { get; }
     bool IsRunning { get; }
 
@@ -28,6 +29,7 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
     public PokeTradeHub<T> Hub => hub;
 
     public PokeTradeHubConfig Config => Hub.Config;
+    public ProgramMode Mode => Hub.Config.Mode;
 
     protected PokeBotRunner(PokeTradeHubConfig config, BotFactory<T> factory) : this(new PokeTradeHub<T>(config), factory)
     {
@@ -96,7 +98,12 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
 
     private void AddTradeBotMonitors()
     {
-        Task.Run(async () => await new QueueMonitor<T>(Hub).MonitorOpenQueue(CancellationToken.None).ConfigureAwait(false));
+        var gameTag = Hub.Config.Mode.ToString();
+        Task.Run(async () =>
+        {
+            LogUtil.CurrentGame = gameTag;
+            await new QueueMonitor<T>(Hub).MonitorOpenQueue(CancellationToken.None).ConfigureAwait(false);
+        });
 
         var path = Hub.Config.Folder.DistributeFolder;
         if (!Directory.Exists(path))

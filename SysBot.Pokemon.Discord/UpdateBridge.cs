@@ -101,6 +101,8 @@ public static class UpdateBridge
         }
     }
 
+    private static int _announcing;
+
     /// <summary>
     /// Call once the Discord client is ready. If this launch follows a Discord-triggered update,
     /// posts the result to the channel the command was run in. Consumes the notice.
@@ -111,15 +113,18 @@ public static class UpdateBridge
         if (notice is null)
             return;
 
-        ClearPending();
-
         try
         {
             if (await client.GetChannelAsync(notice.ChannelId).ConfigureAwait(false) is not IMessageChannel channel)
             {
-                LogUtil.LogInfo($"Update finished, but channel {notice.ChannelId} was not reachable.", "Update");
+                LogUtil.LogInfo($"Update finished, but channel {notice.ChannelId} was not reachable by {client.CurrentUser?.Username ?? "bot"}.", "Update");
                 return;
             }
+
+            if (Interlocked.CompareExchange(ref _announcing, 1, 0) != 0)
+                return;
+
+            ClearPending();
 
             var stillOutdated = false;
             var version = notice.TargetVersion;

@@ -62,7 +62,12 @@ public partial class BotController : UserControl
     public void ReloadStatus()
     {
         var bot = GetBot().Bot;
-        L_Left.Text = $"{bot.Connection.Name}{Environment.NewLine}{State.InitialRoutine}";
+        var mode = State.Mode ?? Runner?.Mode;
+        var modePrefix = mode.HasValue ? $"[{mode.Value}] " : string.Empty;
+        L_Left.Text = $"{bot.Connection.Name}{Environment.NewLine}{modePrefix}{State.InitialRoutine}";
+        var minDescLeft = Math.Max(150, L_Left.Right + 8);
+        if (L_Description.Left != minDescLeft)
+            L_Description.Left = minDescLeft;
     }
 
     private DateTime LastUpdateStatus = DateTime.Now;
@@ -72,7 +77,6 @@ public partial class BotController : UserControl
         ReloadStatus();
         var bot = b.Bot;
         L_Description.Text = $"[{bot.LastTime:hh:mm:ss}] {bot.Connection.Label}: {bot.LastLogged}";
-        L_Left.Text = $"{bot.Connection.Name}{Environment.NewLine}{State.InitialRoutine}";
 
         var lastTime = bot.LastTime;
         if (!b.IsRunning)

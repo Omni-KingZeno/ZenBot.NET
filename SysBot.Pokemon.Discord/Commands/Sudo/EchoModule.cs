@@ -5,7 +5,7 @@ using SysBot.Base;
 
 namespace SysBot.Pokemon.Discord;
 
-public class EchoModule : ModuleBase<SocketCommandContext>
+public class EchoModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
 {
     private class EchoChannel(ulong ChannelId, string ChannelName, Action<string> Action)
     {
@@ -16,15 +16,19 @@ public class EchoModule : ModuleBase<SocketCommandContext>
 
     private static readonly Dictionary<ulong, EchoChannel> Channels = [];
 
-    public static void RestoreChannels(DiscordSocketClient discord, DiscordSettings cfg)
+    public static void RestoreChannels(DiscordSocketClient discord, DiscordSettings cfg, string? gameTag = null)
     {
         foreach (var ch in cfg.EchoChannels)
         {
-            if (discord.GetChannel(ch.ID) is ISocketMessageChannel c)
+            if (!Channels.ContainsKey(ch.ID) && discord.GetChannel(ch.ID) is ISocketMessageChannel c)
                 AddEchoChannel(c, ch.ID);
         }
 
-        EchoUtil.Echo("Added echo notification to Discord channel(s) on Bot startup.");
+        if (cfg.EchoChannels.List.Count > 0)
+        {
+            var identity = string.IsNullOrWhiteSpace(gameTag) ? "Echo" : $"Echo[{gameTag}]";
+            LogUtil.LogInfo("Added echo notification to Discord channel(s) on Bot startup.", identity);
+        }
     }
 
     [Command("echoHere")]
@@ -43,7 +47,7 @@ public class EchoModule : ModuleBase<SocketCommandContext>
         AddEchoChannel(c, cid);
 
         // Add to discord global loggers (saves on program close)
-        SysCordSettings.Settings.EchoChannels.AddIfNew([GetReference(Context.Channel)]);
+        cord.Settings.EchoChannels.AddIfNew([GetReference(Context.Channel)]);
         await ReplyAsync("Added Echo output to this channel!").ConfigureAwait(false);
     }
 
@@ -85,7 +89,7 @@ public class EchoModule : ModuleBase<SocketCommandContext>
         }
         EchoUtil.Forwarders.Remove(echo.Action);
         Channels.Remove(Context.Channel.Id);
-        SysCordSettings.Settings.EchoChannels.RemoveAll(z => z.ID == id);
+        cord.Settings.EchoChannels.RemoveAll(z => z.ID == id);
         await ReplyAsync($"Echoes cleared from channel: {Context.Channel.Name}").ConfigureAwait(false);
     }
 
@@ -94,15 +98,15 @@ public class EchoModule : ModuleBase<SocketCommandContext>
     [RequireSudo]
     public async Task ClearEchosAllAsync()
     {
-        foreach (var l in Channels)
+        var ownedIds = cord.Settings.EchoChannels.List.Select(z => z.ID).ToHashSet();
+        foreach (var id in ownedIds)
         {
-            var entry = l.Value;
+            if (!Channels.Remove(id, out var entry))
+                continue;
             await ReplyAsync($"Echoing cleared from {entry.ChannelName} ({entry.ChannelID}!").ConfigureAwait(false);
             EchoUtil.Forwarders.Remove(entry.Action);
         }
-        EchoUtil.Forwarders.RemoveAll(y => Channels.Select(x => x.Value.Action).Contains(y));
-        Channels.Clear();
-        SysCordSettings.Settings.EchoChannels.Clear();
+        cord.Settings.EchoChannels.Clear();
         await ReplyAsync("Echoes cleared from all channels!").ConfigureAwait(false);
     }
 

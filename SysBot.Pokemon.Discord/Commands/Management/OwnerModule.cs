@@ -13,7 +13,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     {
         var users = Context.Message.MentionedUsers.Where(u => u.Id != Context.Client.CurrentUser.Id);
         var objects = users.Select(GetReference);
-        SysCordSettings.Settings.GlobalSudoList.AddIfNew(objects);
+        SysCord<T>.Runner.Hub.Config.Discord.GlobalSudoList.AddIfNew(objects);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -24,7 +24,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     {
         var roles = Context.Message.MentionedRoles;
         var objects = roles.Select(GetRoleReference);
-        SysCordSettings.Settings.RoleSudo.AddIfNew(objects);
+        SysCord<T>.Runner.Hub.Config.Discord.RoleSudo.AddIfNew(objects);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -35,7 +35,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     {
         var users = Context.Message.MentionedUsers.Where(u => u.Id != Context.Client.CurrentUser.Id);
         var objects = users.Select(GetReference);
-        SysCordSettings.Settings.GlobalSudoList.RemoveAll(z => objects.Any(o => o.ID == z.ID));
+        SysCord<T>.Runner.Hub.Config.Discord.GlobalSudoList.RemoveAll(z => objects.Any(o => o.ID == z.ID));
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -46,7 +46,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     {
         var roles = Context.Message.MentionedRoles;
         var objects = roles.Select(GetRoleReference);
-        SysCordSettings.Settings.RoleSudo.RemoveAll(z => objects.Any(o => o.ID == z.ID));
+        SysCord<T>.Runner.Hub.Config.Discord.RoleSudo.RemoveAll(z => objects.Any(o => o.ID == z.ID));
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -56,7 +56,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     public async Task AddChannel()
     {
         var obj = GetReference(Context.Message.Channel);
-        SysCordSettings.Settings.ChannelWhitelist.AddIfNew([obj]);
+        SysCord<T>.Runner.Hub.Config.Discord.ChannelWhitelist.AddIfNew([obj]);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -66,7 +66,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     public async Task RemoveChannel()
     {
         var obj = GetReference(Context.Message.Channel);
-        SysCordSettings.Settings.ChannelWhitelist.RemoveAll(z => z.ID == obj.ID);
+        SysCord<T>.Runner.Hub.Config.Discord.ChannelWhitelist.RemoveAll(z => z.ID == obj.ID);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -77,7 +77,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     public async Task AddDistributionChannel()
     {
         var obj = GetReference(Context.Message.Channel);
-        SysCordSettings.HubConfig.Distribution.DistributionEmbedChannels.AddIfNew([obj]);
+        SysCord<T>.Runner.Hub.Config.Distribution.DistributionEmbedChannels.AddIfNew([obj]);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -88,7 +88,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     public async Task RemoveDistributionChannel()
     {
         var obj = GetReference(Context.Message.Channel);
-        SysCordSettings.HubConfig.Distribution.DistributionEmbedChannels.RemoveAll(z => z.ID == obj.ID);
+        SysCord<T>.Runner.Hub.Config.Distribution.DistributionEmbedChannels.RemoveAll(z => z.ID == obj.ID);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 

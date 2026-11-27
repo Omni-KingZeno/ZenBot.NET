@@ -11,7 +11,7 @@ public sealed class PokeTradeHubConfig : BaseConfig
     private const string BotEncounter = nameof(BotEncounter);
     private const string Integration = nameof(Integration);
 
-    [Category(BotConfig), Description("Program mode. Select which games the bot should run. Restart to apply changes.")]
+    [Category(BotConfig), Description("Default game mode used when adding new bots or migrating legacy configs.")]
     public ProgramMode Mode { get; set; } = ProgramMode.LZA;
 
     [Category(BotConfig), Description("Program Dark Mode theme. Restart to apply changes.")]

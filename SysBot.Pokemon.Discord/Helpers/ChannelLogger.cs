@@ -3,13 +3,20 @@ using SysBot.Base;
 
 namespace SysBot.Pokemon.Discord;
 
-public class ChannelLogger(ulong ChannelID, ISocketMessageChannel Channel) : ILogForwarder
+public class ChannelLogger(ulong ChannelID, ISocketMessageChannel Channel, string? GameTag = null) : ILogForwarder
 {
     public ulong ChannelID { get; } = ChannelID;
     public string ChannelName => Channel.Name;
 
     public void Forward(string message, string identity)
     {
+        if (!string.IsNullOrWhiteSpace(GameTag))
+        {
+            var resolved = LogUtil.ResolveGameTag(identity);
+            if (!string.IsNullOrWhiteSpace(resolved) && !resolved.Equals(GameTag, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+
         try
         {
             var text = GetMessage(message, identity);

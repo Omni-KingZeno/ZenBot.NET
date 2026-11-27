@@ -8,6 +8,11 @@ namespace SysBot.Pokemon;
 [Serializable]
 public sealed class PokeBotState : BotState<PokeRoutineType, SwitchConnectionConfig>
 {
+    /// <summary>
+    /// Game mode this bot runs on. Null for legacy configs (falls back to <see cref="PokeTradeHubConfig.Mode"/>).
+    /// </summary>
+    public ProgramMode? Mode { get; set; }
+
     /// <inheritdoc/>
     public override void IterateNextRoutine() => CurrentRoutineType = NextRoutineType;
     /// <inheritdoc/>

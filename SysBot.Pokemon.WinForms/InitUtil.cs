@@ -12,6 +12,12 @@ public static class InitUtil
         SetUpSpriteCreator(sav);
     }
 
+    public static void UpdateSpeciesVersion(ProgramMode mode)
+    {
+        var sav = GetFakeSaveFile(mode);
+        SetupItemTradeSpecies(sav);
+    }
+
     private static SaveFile GetFakeSaveFile(ProgramMode mode) => mode switch
     {
         ProgramMode.LGPE => new SAV7b(),

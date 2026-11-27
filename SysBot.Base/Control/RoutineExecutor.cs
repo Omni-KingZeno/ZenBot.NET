@@ -12,6 +12,7 @@ public abstract class RoutineExecutor<T>(IConsoleBotManaged<IConsoleConnection, 
 
     public string LastLogged { get; private set; } = "Not Started";
     public DateTime LastTime { get; private set; } = DateTime.Now;
+    public virtual string? LogGameTag => null;
 
     public void ReportStatus() => LastTime = DateTime.Now;
 
@@ -30,6 +31,8 @@ public abstract class RoutineExecutor<T>(IConsoleBotManaged<IConsoleConnection, 
     /// <param name="token">Cancel this token to have the bot stop looping.</param>
     public async Task RunAsync(CancellationToken token)
     {
+        if (!string.IsNullOrWhiteSpace(LogGameTag))
+            LogUtil.CurrentGame = LogGameTag;
         Connection.Connect();
         Log("Initializing connection with console...");
         await InitialStartup(token).ConfigureAwait(false);

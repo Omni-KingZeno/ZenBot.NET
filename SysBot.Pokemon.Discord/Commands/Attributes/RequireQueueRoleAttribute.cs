@@ -1,5 +1,6 @@
 using Discord.Commands;
 using Discord.WebSocket;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace SysBot.Pokemon.Discord;
 
@@ -14,10 +15,12 @@ public sealed class RequireQueueRoleAttribute(string RoleName) : PreconditionAtt
 
     public override Task<PreconditionResult> CheckPermissionsAsync(ICommandContext context, CommandInfo command, IServiceProvider services)
     {
-        if (SysCordSettings.Admins.Contains(context.User.Id))
+        var cord = services?.GetService<SysCordContext>();
+        var admins = cord?.Admins ?? SysCordSettings.Admins;
+        if (admins.Contains(context.User.Id))
             return Task.FromResult(PreconditionResult.FromSuccess());
 
-        var mgr = SysCordSettings.Manager;
+        var mgr = cord?.Manager ?? SysCordSettings.Manager;
         if (mgr.Config.AllowGlobalSudo && mgr.CanUseSudo(context.User.Id))
             return Task.FromResult(PreconditionResult.FromSuccess());
 
@@ -29,7 +32,8 @@ public sealed class RequireQueueRoleAttribute(string RoleName) : PreconditionAtt
         if (mgr.CanUseSudo(roles.Select(z => z.Name)))
             return Task.FromResult(PreconditionResult.FromSuccess());
 
-        bool canQueue = SysCordSettings.HubConfig.Queues.CanQueue;
+        var hubConfig = cord?.HubConfig ?? SysCordSettings.HubConfig;
+        bool canQueue = hubConfig.Queues.CanQueue;
         if (!canQueue)
             return Task.FromResult(PreconditionResult.FromError("Sorry, I am not currently accepting queue requests!"));
 

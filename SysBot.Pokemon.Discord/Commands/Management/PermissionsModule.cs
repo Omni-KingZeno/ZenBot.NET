@@ -34,7 +34,7 @@ public class PermissionsModule<T> : SudoModule<T> where T : PKM, new()
         {
             foreach (var channel in guild.TextChannels)
             {
-                if (SysCordSettings.Settings.ChannelWhitelist.Contains(channel.Id))
+                if (SysCord<T>.Runner.Hub.Config.Discord.ChannelWhitelist.Contains(channel.Id))
                 {
                     var botPermissions = channel.Guild.CurrentUser.GetPermissions(channel);
                     var missingPerms = requiredPermissions.Where(p => !botPermissions.Has(p)).ToList();

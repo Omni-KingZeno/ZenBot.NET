@@ -4,10 +4,10 @@ using Fergun.Interactive;
 
 namespace SysBot.Pokemon.Discord;
 
-public class HelpModule(CommandService Service, InteractiveService Interactive) : ModuleBase<SocketCommandContext>
+public class HelpModule(CommandService Service, InteractiveService Interactive, SysCordContext cord, IServiceProvider services) : ModuleBase<SocketCommandContext>
 {
     private const string PictoGuideUrl = "https://raw.githubusercontent.com/Omni-KingZeno/Pokemon-Sprites/refs/heads/main/Bot/PictoCodeChart.png";
-    private static bool IsLGPE => SysCordSettings.HubConfig.Mode == ProgramMode.LGPE;
+    private bool IsLGPE => cord.HubConfig.Mode == ProgramMode.LGPE;
 
     private static readonly HashSet<string> TradeCommandNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -26,7 +26,7 @@ public class HelpModule(CommandService Service, InteractiveService Interactive) 
         };
         embeds.Add(builder);
 
-        var mgr = SysCordSettings.Manager;
+        var mgr = cord.Manager;
         var app = await Context.Client.GetApplicationInfoAsync().ConfigureAwait(false);
         var owner = app.Team?.OwnerUserId ?? app.Owner.Id;
         var uid = Context.User.Id;
@@ -48,7 +48,7 @@ public class HelpModule(CommandService Service, InteractiveService Interactive) 
                     continue;
 
                 mentioned.Add(name);
-                var result = await cmd.CheckPreconditionsAsync(Context).ConfigureAwait(false);
+                var result = await cmd.CheckPreconditionsAsync(Context, services).ConfigureAwait(false);
                 if (result.IsSuccess)
                     description += $"{cmd.Aliases[0]}\n";
             }
@@ -177,13 +177,13 @@ public class HelpModule(CommandService Service, InteractiveService Interactive) 
                     continue;
                 if (cmd.Attributes.Any(z => z is RequireOwnerAttribute) && Context.Client.GetApplicationInfoAsync().Result.Owner.Id != Context.User.Id)
                     continue;
-                if (cmd.Attributes.Any(z => z is RequireSudoAttribute) && !SysCordSettings.Manager.CanUseSudo(Context.User.Id))
+                if (cmd.Attributes.Any(z => z is RequireSudoAttribute) && !cord.Manager.CanUseSudo(Context.User.Id))
                     continue;
                 if (module.Name.Contains("Sudo") && Context.User.Id == Context.Client.GetApplicationInfoAsync().Result.Owner.Id)
                     continue;
 
                 mentioned.Add(name);
-                var result = cmd.CheckPreconditionsAsync(Context).Result;
+                var result = cmd.CheckPreconditionsAsync(Context, services).Result;
                 if (result.IsSuccess)
                 {
                     if (currentBuilder == null || fieldCount >= 10)
@@ -268,7 +268,7 @@ public class HelpModule(CommandService Service, InteractiveService Interactive) 
         return result;
     }
 
-    private static bool ShouldHideCommand(CommandInfo cmd)
+    private bool ShouldHideCommand(CommandInfo cmd)
     {
         return IsLGPE && (cmd.Name.Equals("eggtrade", StringComparison.OrdinalIgnoreCase) ||
                           cmd.Aliases.Any(a => a.Equals("eggtrade", StringComparison.OrdinalIgnoreCase)));

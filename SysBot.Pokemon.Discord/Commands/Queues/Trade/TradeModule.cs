@@ -75,7 +75,7 @@ public class TradeModule<T> : ModuleBase<SocketCommandContext> where T : PKM, ne
     [RequireSudo]
     public async Task BanTradeAsync([Summary("Online ID")] ulong nnid, [Summary("Reason")] string comment)
     {
-        SysCordSettings.HubConfig.TradeAbuse.BannedIDs.AddIfNew([GetReference(nnid, comment)]);
+        SysCord<T>.Runner.Hub.Config.TradeAbuse.BannedIDs.AddIfNew([GetReference(nnid, comment)]);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 

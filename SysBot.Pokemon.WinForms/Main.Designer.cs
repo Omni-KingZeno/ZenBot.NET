@@ -39,12 +39,15 @@ namespace SysBot.Pokemon.WinForms
             TB_IP = new TextBox();
             NUD_Port = new TextBox();
             CB_Protocol = new ComboBox();
+            CB_Game = new ComboBox();
             CB_Routine = new ComboBox();
             FLP_Line = new FlowLayoutPanel();
             Tab_Hub = new TabPage();
+            TC_Hub = new VerticalTabControl();
             PG_Hub = new PropertyGrid();
             B_UpdateCheck = new DrawableButton();
             Tab_Logs = new TabPage();
+            TC_Logs = new VerticalTabControl();
             RTB_Logs = new RichTextBox();
             B_Stop = new DrawableButton();
             B_Start = new DrawableButton();
@@ -105,6 +108,7 @@ namespace SysBot.Pokemon.WinForms
             FLP_BotCreator.Controls.Add(TB_IP);
             FLP_BotCreator.Controls.Add(NUD_Port);
             FLP_BotCreator.Controls.Add(CB_Protocol);
+            FLP_BotCreator.Controls.Add(CB_Game);
             FLP_BotCreator.Controls.Add(CB_Routine);
             FLP_Bots.SetFlowBreak(FLP_BotCreator, true);
             FLP_BotCreator.Location = new Point(0, 0);
@@ -155,11 +159,22 @@ namespace SysBot.Pokemon.WinForms
             CB_Protocol.TabIndex = 10;
             CB_Protocol.SelectedIndexChanged += CB_Protocol_SelectedIndexChanged;
             // 
+            // CB_Game
+            // 
+            CB_Game.DropDownStyle = ComboBoxStyle.DropDownList;
+            CB_Game.FormattingEnabled = true;
+            CB_Game.Location = new Point(351, 4);
+            CB_Game.Margin = new Padding(0, 4, 4, 4);
+            CB_Game.Name = "CB_Game";
+            CB_Game.Size = new Size(76, 23);
+            CB_Game.TabIndex = 11;
+            CB_Game.SelectedIndexChanged += CB_Game_SelectedIndexChanged;
+            // 
             // CB_Routine
             // 
             CB_Routine.DropDownStyle = ComboBoxStyle.DropDownList;
             CB_Routine.FormattingEnabled = true;
-            CB_Routine.Location = new Point(351, 4);
+            CB_Routine.Location = new Point(431, 4);
             CB_Routine.Margin = new Padding(0, 4, 4, 4);
             CB_Routine.Name = "CB_Routine";
             CB_Routine.Size = new Size(117, 23);
@@ -177,7 +192,7 @@ namespace SysBot.Pokemon.WinForms
             // 
             // Tab_Hub
             // 
-            Tab_Hub.Controls.Add(PG_Hub);
+            Tab_Hub.Controls.Add(TC_Hub);
             Tab_Hub.Controls.Add(B_UpdateCheck);
             Tab_Hub.Location = new Point(4, 36);
             Tab_Hub.Margin = new Padding(4, 3, 4, 3);
@@ -187,6 +202,17 @@ namespace SysBot.Pokemon.WinForms
             Tab_Hub.Text = "Hub";
             Tab_Hub.UseVisualStyleBackColor = true;
             // 
+            // TC_Hub
+            // 
+            TC_Hub.Dock = DockStyle.Fill;
+            TC_Hub.ItemSize = new Size(30, 80);
+            TC_Hub.Location = new Point(0, 0);
+            TC_Hub.Margin = new Padding(0);
+            TC_Hub.Name = "TC_Hub";
+            TC_Hub.Size = new Size(757, 178);
+            TC_Hub.TabIndex = 0;
+            TC_Hub.SelectedIndexChanged += TC_Hub_SelectedIndexChanged;
+            // 
             // PG_Hub
             // 
             PG_Hub.BackColor = SystemColors.Control;
@@ -195,7 +221,7 @@ namespace SysBot.Pokemon.WinForms
             PG_Hub.Margin = new Padding(4, 3, 4, 3);
             PG_Hub.Name = "PG_Hub";
             PG_Hub.PropertySort = PropertySort.Categorized;
-            PG_Hub.Size = new Size(757, 178);
+            PG_Hub.Size = new Size(676, 178);
             PG_Hub.TabIndex = 0;
             // 
             // B_UpdateCheck
@@ -213,7 +239,7 @@ namespace SysBot.Pokemon.WinForms
             // 
             // Tab_Logs
             // 
-            Tab_Logs.Controls.Add(RTB_Logs);
+            Tab_Logs.Controls.Add(TC_Logs);
             Tab_Logs.Location = new Point(4, 36);
             Tab_Logs.Margin = new Padding(4, 3, 4, 3);
             Tab_Logs.Name = "Tab_Logs";
@@ -221,6 +247,17 @@ namespace SysBot.Pokemon.WinForms
             Tab_Logs.TabIndex = 1;
             Tab_Logs.Text = "Logs";
             Tab_Logs.UseVisualStyleBackColor = true;
+            // 
+            // TC_Logs
+            // 
+            TC_Logs.Dock = DockStyle.Fill;
+            TC_Logs.ItemSize = new Size(30, 80);
+            TC_Logs.Location = new Point(0, 0);
+            TC_Logs.Margin = new Padding(0);
+            TC_Logs.Name = "TC_Logs";
+            TC_Logs.Size = new Size(757, 208);
+            TC_Logs.TabIndex = 0;
+            TC_Logs.SelectedIndexChanged += TC_Logs_SelectedIndexChanged;
             // 
             // RTB_Logs
             // 
@@ -312,6 +349,7 @@ namespace SysBot.Pokemon.WinForms
         private DrawableButton B_Start;
         private DrawableButton B_RebootStop;
         private TextBox TB_IP;
+        private ComboBox CB_Game;
         private ComboBox CB_Routine;
         private TextBox NUD_Port;
         private DrawableButton B_New;
@@ -319,6 +357,8 @@ namespace SysBot.Pokemon.WinForms
         private ComboBox CB_Protocol;
         private FlowLayoutPanel FLP_BotCreator;
         private FlowLayoutPanel FLP_Line;
+        private VerticalTabControl TC_Hub;
+        private VerticalTabControl TC_Logs;
         private DrawableButton B_UpdateCheck;
     }
 }

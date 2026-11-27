@@ -17,9 +17,13 @@ public class BotSource<T>(RoutineExecutor<T> Bot)
         Source.Cancel();
         Source = new CancellationTokenSource();
 
-        Task.Run(async () => await Bot.HardStop()
-            .ContinueWith(ReportFailure, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously)
-            .ContinueWith(_ => IsPaused = IsRunning = IsStopping = false).ConfigureAwait(false));
+        Task.Run(async () =>
+        {
+            LogUtil.CurrentGame = Bot.LogGameTag;
+            await Bot.HardStop()
+                .ContinueWith(ReportFailure, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously)
+                .ContinueWith(_ => IsPaused = IsRunning = IsStopping = false).ConfigureAwait(false);
+        });
     }
 
     public void Pause()
@@ -28,7 +32,11 @@ public class BotSource<T>(RoutineExecutor<T> Bot)
             return;
 
         IsPaused = true;
-        Task.Run(Bot.SoftStop)
+        Task.Run(() =>
+        {
+            LogUtil.CurrentGame = Bot.LogGameTag;
+            Bot.SoftStop();
+        })
             .ContinueWith(ReportFailure, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously)
             .ContinueWith(_ => IsPaused = false, TaskContinuationOptions.OnlyOnFaulted);
     }
@@ -42,15 +50,23 @@ public class BotSource<T>(RoutineExecutor<T> Bot)
             return;
 
         IsRunning = true;
-        Task.Run(async () => await Bot.RunAsync(Source.Token)
-            .ContinueWith(ReportFailure, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously)
-            .ContinueWith(_ => IsRunning = false).ConfigureAwait(false));
+        Task.Run(async () =>
+        {
+            LogUtil.CurrentGame = Bot.LogGameTag;
+            await Bot.RunAsync(Source.Token)
+                .ContinueWith(ReportFailure, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously)
+                .ContinueWith(_ => IsRunning = false).ConfigureAwait(false);
+        });
     }
 
     public void Restart()
     {
         bool ok = true;
-        Task.Run(Bot.Connection.Reset).ContinueWith(task =>
+        Task.Run(() =>
+        {
+            LogUtil.CurrentGame = Bot.LogGameTag;
+            Bot.Connection.Reset();
+        }).ContinueWith(task =>
         {
             ok = false;
             ReportFailure(task);
@@ -67,6 +83,7 @@ public class BotSource<T>(RoutineExecutor<T> Bot)
         Stop();
         Task.Run(async () =>
         {
+            LogUtil.CurrentGame = Bot.LogGameTag;
             try
             {
                 Bot.Connection.Connect();

@@ -3,9 +3,9 @@ using Discord.WebSocket;
 
 namespace SysBot.Pokemon.Discord;
 
-public class RoleModule : ModuleBase<SocketCommandContext>
+public class RoleModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
 {
-    private readonly DiscordSettings Settings = SysCordSettings.Settings;
+    private DiscordSettings Settings => cord.Settings;
 
     [Command("AddTradeRole")]
     [Alias("art")]
@@ -189,7 +189,7 @@ public class RoleModule : ModuleBase<SocketCommandContext>
             await ReplyAsync("Role does not exists in settings.").ConfigureAwait(false);
             return;
         }
-        SysCordSettings.Settings.RoleFavored.RemoveAll(z => z.ID == role.Id);
+        Settings.RoleFavored.RemoveAll(z => z.ID == role.Id);
         await ReplyAsync($"Removed {role.Name} from the list.").ConfigureAwait(false);
     }
 
@@ -220,7 +220,7 @@ public class RoleModule : ModuleBase<SocketCommandContext>
             await ReplyAsync("Role does not exists in settings.").ConfigureAwait(false);
             return;
         }
-        SysCordSettings.Settings.RoleCanGiveaway.RemoveAll(z => z.ID == role.Id);
+        Settings.RoleCanGiveaway.RemoveAll(z => z.ID == role.Id);
         await ReplyAsync($"Removed {role.Name} from the list.").ConfigureAwait(false);
     }
 

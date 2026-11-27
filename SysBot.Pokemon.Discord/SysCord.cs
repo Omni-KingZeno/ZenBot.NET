@@ -11,13 +11,46 @@ using static Discord.GatewayIntents;
 
 namespace SysBot.Pokemon.Discord;
 
+public sealed class SysCordContext(DiscordManager manager, PokeTradeHubConfig hubConfig, DiscordSocketClient client)
+{
+    public DiscordManager Manager { get; } = manager;
+    public DiscordSettings Settings => Manager.Config;
+    public PokeTradeHubConfig HubConfig { get; } = hubConfig;
+    public DiscordSocketClient Client { get; } = client;
+    public List<ulong> Admins => Manager.Admins;
+    public List<ulong> Developers => Manager.Developers;
+}
+
 public static class SysCordSettings
 {
-    public static DiscordManager Manager { get; internal set; } = null!;
+    private static readonly AsyncLocal<SysCordContext?> _current = new();
+    private static DiscordManager _fallbackManager = null!;
+    private static PokeTradeHubConfig _fallbackHubConfig = null!;
+    private static readonly List<ulong> _fallbackAdmins = [];
+    private static readonly List<ulong> _fallbackDevelopers = [];
+
+    internal static SysCordContext? Current
+    {
+        get => _current.Value;
+        set => _current.Value = value;
+    }
+
+    public static DiscordManager Manager
+    {
+        get => _current.Value?.Manager ?? _fallbackManager;
+        internal set => _fallbackManager = value;
+    }
+
     public static DiscordSettings Settings => Manager.Config;
-    public static PokeTradeHubConfig HubConfig { get; internal set; } = null!;
-    public static readonly List<ulong> Admins = [];
-    public static readonly List<ulong> Developers = [];
+
+    public static PokeTradeHubConfig HubConfig
+    {
+        get => _current.Value?.HubConfig ?? _fallbackHubConfig;
+        internal set => _fallbackHubConfig = value;
+    }
+
+    public static List<ulong> Admins => _current.Value?.Admins ?? _fallbackAdmins;
+    public static List<ulong> Developers => _current.Value?.Developers ?? _fallbackDevelopers;
 }
 
 public sealed partial class SysCord<T> where T : PKM, new()
@@ -26,7 +59,9 @@ public sealed partial class SysCord<T> where T : PKM, new()
     public static RestApplication App { get; private set; } = null!;
 
     public static DiscordSocketClient _client = new();
+    private readonly DiscordSocketClient Client;
     private readonly DiscordManager Manager;
+    private readonly SysCordContext CordContext;
     public readonly PokeTradeHub<T> Hub;
 
     // Keep the CommandService and DI container around for use with commands.
@@ -43,10 +78,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
         Hub = runner.Hub;
         Manager = new DiscordManager(Hub.Config.Discord);
 
-        SysCordSettings.Manager = Manager;
-        SysCordSettings.HubConfig = Hub.Config;
-
-        _client = new DiscordSocketClient(new DiscordSocketConfig
+        Client = new DiscordSocketClient(new DiscordSocketConfig
         {
             // How much logging do you want to see?
             LogLevel = LogSeverity.Info,
@@ -56,6 +88,11 @@ public sealed partial class SysCord<T> where T : PKM, new()
             // you must set the MessageCacheSize. You may adjust the number as needed.
             //MessageCacheSize = 50,
         });
+        _client = Client;
+
+        CordContext = new SysCordContext(Manager, Hub.Config, Client);
+        SysCordSettings.Manager = Manager;
+        SysCordSettings.HubConfig = Hub.Config;
 
         _commands = new CommandService(new CommandServiceConfig
         {
@@ -72,15 +109,16 @@ public sealed partial class SysCord<T> where T : PKM, new()
         });
 
         // Subscribe the logging handler to both the client and the CommandService.
-        _client.Log += Log;
+        Client.Log += Log;
         _commands.Log += Log;
 
         // Setup your DI container.
         _services = ConfigureServices();
 
         // Distribution embeds: resolve channels lazily (the client may reconnect) and wrap idle-distribution notifiers.
-        DistributionEmbeds.ChannelLookup = id => _client.GetChannel(id) as ISocketMessageChannel;
-        Hub.Queues.DistributionNotifierFactory = inner => new DistributionEmbedNotifier<T>(inner, Hub);
+        Func<ulong, ISocketMessageChannel?> channelLookup = id => Client.GetChannel(id) as ISocketMessageChannel;
+        DistributionEmbeds.ChannelLookup = channelLookup;
+        Hub.Queues.DistributionNotifierFactory = inner => new DistributionEmbedNotifier<T>(inner, Hub, channelLookup);
     }
 
     // If any services require the client, or the CommandService, or something else you keep on hand,
@@ -95,11 +133,14 @@ public sealed partial class SysCord<T> where T : PKM, new()
             LogLevel = LogSeverity.Info,
         };
 
-        var interactive = new InteractiveService(_client, interactiveConfig);
+        var interactive = new InteractiveService(Client, interactiveConfig);
         interactive.Log += Log;
 
         var map = new ServiceCollection()
-            .AddSingleton(_client)
+            .AddSingleton(Client)
+            .AddSingleton(CordContext)
+            .AddSingleton(Manager)
+            .AddSingleton(Hub.Config)
             .AddSingleton(interactiveConfig)
             .AddSingleton(interactive);
 
@@ -112,14 +153,14 @@ public sealed partial class SysCord<T> where T : PKM, new()
     // Example of a logging handler. This can be reused by add-ons
     // that ask for a Func<LogMessage, Task>.
 
-    private static Task Log(LogMessage msg)
+    private Task Log(LogMessage msg)
     {
         var text = $"[{msg.Severity,8}] {msg.Source}: {msg.Message} {msg.Exception}";
         Console.ForegroundColor = GetTextColor(msg.Severity);
         Console.WriteLine($"{DateTime.Now,-19} {text}");
         Console.ResetColor();
 
-        LogUtil.LogText($"SysCord: {text}");
+        LogUtil.LogText($"SysCord[{Hub.Config.Mode}]: {text}", Hub.Config.Mode.ToString());
 
         return Task.CompletedTask;
     }
@@ -139,26 +180,29 @@ public sealed partial class SysCord<T> where T : PKM, new()
 
     public async Task MainAsync(string apiToken, CancellationToken token)
     {
+        SysCordSettings.Current = CordContext;
+        LogUtil.CurrentGame = Hub.Config.Mode.ToString();
+
         // Centralize the logic for commands into a separate method.
         await InitCommands().ConfigureAwait(false);
 
         // Login and connect.
-        await _client.LoginAsync(TokenType.Bot, apiToken).ConfigureAwait(false);
-        await _client.StartAsync().ConfigureAwait(false);
+        await Client.LoginAsync(TokenType.Bot, apiToken).ConfigureAwait(false);
+        await Client.StartAsync().ConfigureAwait(false);
 
-        App = await _client.GetApplicationInfoAsync().ConfigureAwait(false);
+        App = await Client.GetApplicationInfoAsync().ConfigureAwait(false);
         Manager.Owner = App.Owner.Id;
-        SysCordSettings.Admins.Add(App.Owner.Id);
+        Manager.Admins.Add(App.Owner.Id);
 
         if (App.Team != null)
         {
             foreach (var Member in App.Team.TeamMembers)
             {
                 if (Member.Role is TeamRole.Owner or TeamRole.Admin)
-                    SysCordSettings.Admins.Add(Member.User.Id);
+                    Manager.Admins.Add(Member.User.Id);
 
                 if (Member.Role is TeamRole.Developer)
-                    SysCordSettings.Developers.Add(Member.User.Id);
+                    Manager.Developers.Add(Member.User.Id);
             }
         }
 
@@ -195,33 +239,36 @@ public sealed partial class SysCord<T> where T : PKM, new()
         }
 
         // Subscribe a handler to see if a message invokes a command.
-        _client.Ready += LoadLoggingAndEcho;
-        _client.MessageReceived += HandleMessageAsync;
+        Client.Ready += LoadLoggingAndEcho;
+        Client.MessageReceived += HandleMessageAsync;
     }
 
     private async Task HandleMessageAsync(SocketMessage arg)
     {
+        SysCordSettings.Current = CordContext;
+        LogUtil.CurrentGame = Hub.Config.Mode.ToString();
+
         // Bail out if it's a System Message.
         if (arg is not SocketUserMessage msg)
             return;
 
         // We don't want the bot to respond to itself or other bots.
-        if (msg.Author.Id == _client.CurrentUser.Id || msg.Author.IsBot)
+        if (msg.Author.Id == Client.CurrentUser.Id || msg.Author.IsBot)
             return;
 
         // Log if the message is a user DM
         if (msg.Channel is SocketDMChannel)
         {
-            if (!SysCordSettings.Admins.Contains(msg.Author.Id) && !SysCordSettings.Developers.Contains(msg.Author.Id) && !Hub.Config.Discord.GlobalSudoList.Contains(msg.Author.Id))
+            if (!Manager.Admins.Contains(msg.Author.Id) && !Manager.Developers.Contains(msg.Author.Id) && !Hub.Config.Discord.GlobalSudoList.Contains(msg.Author.Id))
             {
-                LogUtil.LogInfo($"{msg.Author.Username} ({msg.Author.Id}), {(msg.Content == "" ? "Attachment:" : $"Message: {msg.Content}")}", "DirectMessage");
+                LogUtil.LogInfo($"{msg.Author.Username} ({msg.Author.Id}), {(msg.Content == "" ? "Attachment:" : $"Message: {msg.Content}")}", $"DirectMessage[{Hub.Config.Mode}]");
                 if (msg.Attachments.Count > 0)
                 {
                     foreach (var channel in Hub.Config.Discord.LoggingChannels)
                     {
                         foreach (var att in msg.Attachments)
                         {
-                            if (_client.GetChannel(channel.ID) is ISocketMessageChannel c)
+                            if (Client.GetChannel(channel.ID) is ISocketMessageChannel c)
                                 await c.SendMessageAsync(att.Url).ConfigureAwait(false);
                         }
                     }
@@ -232,7 +279,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
 
         // Create a number to track where the prefix ends and the command begins
         int pos = 0;
-        if (msg.HasMentionPrefix(_client.CurrentUser, ref pos) &&
+        if (msg.HasMentionPrefix(Client.CurrentUser, ref pos) &&
             await TryHandleCommandAsync(msg, pos).ConfigureAwait(false))
         {
             return;
@@ -259,7 +306,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
     private async Task<bool> TryHandleCommandAsync(SocketUserMessage msg, int pos)
     {
         // Create a Command Context.
-        var context = new SocketCommandContext(_client, msg);
+        var context = new SocketCommandContext(Client, msg);
 
         // Check Permission
         var mgr = Manager;
@@ -268,7 +315,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
             await msg.Channel.SendMessageAsync("You are not permitted to use this command.").ConfigureAwait(false);
             return true;
         }
-        if (App.Team != null ? !mgr.CanUseCommandChannel(msg.Channel.Id) && !SysCordSettings.Admins.Contains(msg.Author.Id) & !SysCordSettings.Developers.Contains(msg.Author.Id) : !mgr.CanUseCommandChannel(msg.Channel.Id) && msg.Author.Id != mgr.Owner && !mgr.CanUseSudo(context.User.Id))
+        if (App.Team != null ? !mgr.CanUseCommandChannel(msg.Channel.Id) && !Manager.Admins.Contains(msg.Author.Id) & !Manager.Developers.Contains(msg.Author.Id) : !mgr.CanUseCommandChannel(msg.Channel.Id) && msg.Author.Id != mgr.Owner && !mgr.CanUseSudo(context.User.Id))
         {
             if (Hub.Config.Discord.ReplyCannotUseCommandInChannel)
                 await msg.Channel.SendMessageAsync("You can't use that command here.").ConfigureAwait(false);
@@ -319,7 +366,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
                 if (idle != state)
                 {
                     state = idle;
-                    await _client.SetStatusAsync(state).ConfigureAwait(false);
+                    await Client.SetStatusAsync(state).ConfigureAwait(false);
                 }
                 await Task.Delay(2_000, token).ConfigureAwait(false);
                 continue;
@@ -329,7 +376,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
             if (active != state)
             {
                 state = active;
-                await _client.SetStatusAsync(state).ConfigureAwait(false);
+                await Client.SetStatusAsync(state).ConfigureAwait(false);
             }
             await Task.Delay(gap, token).ConfigureAwait(false);
         }
@@ -337,15 +384,18 @@ public sealed partial class SysCord<T> where T : PKM, new()
 
     private async Task LoadLoggingAndEcho()
     {
+        SysCordSettings.Current = CordContext;
+        LogUtil.CurrentGame = Hub.Config.Mode.ToString();
+
         if (MessageChannelsLoaded)
             return;
 
         // Restore Echoes
-        EchoModule.RestoreChannels(_client, Hub.Config.Discord);
+        EchoModule.RestoreChannels(Client, Hub.Config.Discord, Hub.Config.Mode.ToString());
 
         // Restore Logging
-        LogModule.RestoreLogging(_client, Hub.Config.Discord);
-        TradeStartModule<T>.RestoreTradeStarting(_client);
+        LogModule.RestoreLogging(Client, Hub.Config.Discord, Hub.Config.Mode.ToString());
+        TradeStartModule<T>.RestoreTradeStarting(Client);
 
         // Don't let it load more than once in case of Discord hiccups.
         await Log(new LogMessage(LogSeverity.Info, "LoadLoggingAndEcho()", "Logging and Echo channels loaded!")).ConfigureAwait(false);
@@ -353,9 +403,9 @@ public sealed partial class SysCord<T> where T : PKM, new()
 
         var game = Hub.Config.Discord.BotGameStatus;
         if (!string.IsNullOrWhiteSpace(game))
-            await _client.SetGameAsync(game).ConfigureAwait(false);
+            await Client.SetGameAsync(game).ConfigureAwait(false);
 
         // If this launch follows a Discord-triggered update, report the result.
-        await UpdateBridge.AnnounceIfPendingAsync(_client).ConfigureAwait(false);
+        await UpdateBridge.AnnounceIfPendingAsync(Client).ConfigureAwait(false);
     }
 }

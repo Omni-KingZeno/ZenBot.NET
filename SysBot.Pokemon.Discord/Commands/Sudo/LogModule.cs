@@ -5,19 +5,20 @@ using SysBot.Base;
 
 namespace SysBot.Pokemon.Discord;
 
-public class LogModule : ModuleBase<SocketCommandContext>
+public class LogModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
 {
     private static readonly Dictionary<ulong, ChannelLogger> Channels = [];
 
-    public static void RestoreLogging(DiscordSocketClient discord, DiscordSettings settings)
+    public static void RestoreLogging(DiscordSocketClient discord, DiscordSettings settings, string? gameTag = null)
     {
         foreach (var ch in settings.LoggingChannels)
         {
-            if (discord.GetChannel(ch.ID) is ISocketMessageChannel c)
-                AddLogChannel(c, ch.ID);
+            if (!Channels.ContainsKey(ch.ID) && discord.GetChannel(ch.ID) is ISocketMessageChannel c)
+                AddLogChannel(c, ch.ID, gameTag);
         }
 
-        LogUtil.LogInfo("Added logging to Discord channel(s) on Bot startup.", "Discord");
+        var identity = string.IsNullOrWhiteSpace(gameTag) ? "Discord" : $"Discord[{gameTag}]";
+        LogUtil.LogInfo("Added logging to Discord channel(s) on Bot startup.", identity);
     }
 
     [Command("logHere")]
@@ -33,16 +34,16 @@ public class LogModule : ModuleBase<SocketCommandContext>
             return;
         }
 
-        AddLogChannel(c, cid);
+        AddLogChannel(c, cid, cord.HubConfig.Mode.ToString());
 
         // Add to discord global loggers (saves on program close)
-        SysCordSettings.Settings.LoggingChannels.AddIfNew([GetReference(Context.Channel)]);
+        cord.Settings.LoggingChannels.AddIfNew([GetReference(Context.Channel)]);
         await ReplyAsync("Added logging output to this channel!").ConfigureAwait(false);
     }
 
-    private static void AddLogChannel(ISocketMessageChannel c, ulong cid)
+    private static void AddLogChannel(ISocketMessageChannel c, ulong cid, string? gameTag = null)
     {
-        var logger = new ChannelLogger(cid, c);
+        var logger = new ChannelLogger(cid, c, gameTag);
         LogUtil.Forwarders.Add(logger);
         Channels.Add(cid, logger);
     }
@@ -69,7 +70,7 @@ public class LogModule : ModuleBase<SocketCommandContext>
         }
         LogUtil.Forwarders.Remove(log);
         Channels.Remove(Context.Channel.Id);
-        SysCordSettings.Settings.LoggingChannels.RemoveAll(z => z.ID == id);
+        cord.Settings.LoggingChannels.RemoveAll(z => z.ID == id);
         await ReplyAsync($"Logging cleared from channel: {Context.Channel.Name}").ConfigureAwait(false);
     }
 
@@ -78,16 +79,16 @@ public class LogModule : ModuleBase<SocketCommandContext>
     [RequireSudo]
     public async Task ClearLogsAllAsync()
     {
-        foreach (var l in Channels)
+        var ownedIds = cord.Settings.LoggingChannels.List.Select(z => z.ID).ToHashSet();
+        foreach (var id in ownedIds)
         {
-            var entry = l.Value;
+            if (!Channels.Remove(id, out var entry))
+                continue;
             await ReplyAsync($"Logging cleared from {entry.ChannelName} ({entry.ChannelID}!").ConfigureAwait(false);
             LogUtil.Forwarders.Remove(entry);
         }
 
-        LogUtil.Forwarders.RemoveAll(y => Channels.Select(z => z.Value).Contains(y));
-        Channels.Clear();
-        SysCordSettings.Settings.LoggingChannels.Clear();
+        cord.Settings.LoggingChannels.Clear();
         await ReplyAsync("Logging cleared from all channels!").ConfigureAwait(false);
     }
 

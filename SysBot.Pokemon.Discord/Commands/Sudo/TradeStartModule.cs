@@ -23,15 +23,16 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
 
     public static void RestoreTradeStarting(DiscordSocketClient discord)
     {
-        var cfg = SysCordSettings.Settings;
+        var cfg = SysCord<T>.Runner.Hub.Config.Discord;
         foreach (var ch in cfg.TradeStartingChannels)
         {
-            if (discord.GetChannel(ch.ID) is ISocketMessageChannel c)
+            if (!Channels.ContainsKey(ch.ID) && discord.GetChannel(ch.ID) is ISocketMessageChannel c)
                 AddLogChannel(c, ch.ID);
         }
 
         Client = discord;
-        LogUtil.LogInfo("Added Trade Start Notification to Discord channel(s) on Bot startup.", "Discord");
+        if (cfg.TradeStartingChannels.List.Count > 0)
+            LogUtil.LogInfo("Added Trade Start Notification to Discord channel(s) on Bot startup.", $"Discord[{SysCord<T>.Runner.Mode}]");
     }
 
     public static bool IsStartChannel(ulong cid)
@@ -55,7 +56,7 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
         AddLogChannel(c, cid);
 
         // Add to discord global loggers (saves on program close)
-        SysCordSettings.Settings.TradeStartingChannels.AddIfNew([GetReference(Context.Channel)]);
+        SysCord<T>.Runner.Hub.Config.Discord.TradeStartingChannels.AddIfNew([GetReference(Context.Channel)]);
         await ReplyAsync("Added Start Notification output to this channel!").ConfigureAwait(false);
     }
 
@@ -65,7 +66,7 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
         {
             if (detail.Type == PokeTradeType.Random || detail.IsRetry)
                 return;
-            if (SysCordSettings.Settings.UseTradeStartEmbeds)
+            if (SysCord<T>.Runner.Hub.Config.Discord.UseTradeStartEmbeds)
                 _ = SendStartEmbedAsync(c, detail);
             else
                 c.SendMessageAsync(GetMessage(bot, detail));
@@ -150,7 +151,7 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
     [RequireSudo]
     public async Task ClearLogsAsync()
     {
-        var cfg = SysCordSettings.Settings;
+        var cfg = SysCord<T>.Runner.Hub.Config.Discord;
         if (Channels.TryGetValue(Context.Channel.Id, out var entry))
             Remove(entry);
         cfg.TradeStartingChannels.RemoveAll(z => z.ID == Context.Channel.Id);
@@ -169,7 +170,7 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
             SysCord<T>.Runner.Hub.Queues.Forwarders.Remove(entry.Action);
         }
         Channels.Clear();
-        SysCordSettings.Settings.TradeStartingChannels.Clear();
+        SysCord<T>.Runner.Hub.Config.Discord.TradeStartingChannels.Clear();
         await ReplyAsync("Start Notifications cleared from all channels!").ConfigureAwait(false);
     }
 

@@ -9,6 +9,7 @@ public abstract class PokemonPoolBase<T, TRequest>
     where TRequest : class
 {
     protected readonly int ExpectedSize = new T().Data.Length;
+    protected readonly string ExpectedExtension = "." + new T().Extension;
     public readonly Dictionary<string, TRequest> Files = [];
 
     protected int Counter;
@@ -74,7 +75,8 @@ public abstract class PokemonPoolBase<T, TRequest>
             return false;
 
         var loadedAny = false;
-        var files = Directory.EnumerateFiles(path, "*", opt);
+        var files = Directory.EnumerateFiles(path, "*", opt)
+            .Where(f => f.EndsWith(ExpectedExtension, StringComparison.OrdinalIgnoreCase));
         var matchFiles = LoadUtil.GetFilesOfSize(files, ExpectedSize);
 
         int surpriseBlocked = 0;
