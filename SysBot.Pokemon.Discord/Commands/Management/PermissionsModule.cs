@@ -5,7 +5,7 @@ using PKHeX.Core;
 
 namespace SysBot.Pokemon.Discord;
 
-public class PermissionsModule<T> : SudoModule<T> where T : PKM, new()
+public class PermissionsModule<T>(SysCordContext cord) : SudoModule<T> where T : PKM, new()
 {
     [Command("PermissionCheck")]
     [Alias("PermCheck")]
@@ -34,7 +34,7 @@ public class PermissionsModule<T> : SudoModule<T> where T : PKM, new()
         {
             foreach (var channel in guild.TextChannels)
             {
-                if (SysCord<T>.Runner.Hub.Config.Discord.ChannelWhitelist.Contains(channel.Id))
+                if (cord.Settings.ChannelWhitelist.Contains(channel.Id))
                 {
                     var botPermissions = channel.Guild.CurrentUser.GetPermissions(channel);
                     var missingPerms = requiredPermissions.Where(p => !botPermissions.Has(p)).ToList();

@@ -130,6 +130,18 @@ public class PokeHubTests
         builtMain.Discord.HelloResponse.Should().Be("Main {0}!");
         builtAlt.Discord.HelloResponse.Should().Be("Alt {0}!");
         builtMain.Discord.UserBlacklist.Should().BeSameAs(builtAlt.Discord.UserBlacklist);
+
+        // SyncHubConfig should mutate Discord/Trade in place so live DiscordManager references never go stale.
+        var originalDiscordRef = builtMain.Discord;
+        var originalTradeRef = builtMain.Trade;
+        loaded.Hub.Discord.AllowGlobalSudo = !loaded.Hub.Discord.AllowGlobalSudo;
+        loaded.Hub.Trade.TradeWaitTime = 42;
+        loaded.SyncHubConfig(builtMain, "SV-Main");
+
+        builtMain.Discord.Should().BeSameAs(originalDiscordRef);
+        builtMain.Trade.Should().BeSameAs(originalTradeRef);
+        originalDiscordRef.AllowGlobalSudo.Should().Be(loaded.Hub.Discord.AllowGlobalSudo);
+        originalTradeRef.TradeWaitTime.Should().Be(42);
     }
 
     private static void Test<T>() where T : PKM, new()

@@ -189,62 +189,59 @@ public class ProgramConfig : BotList<PokeBotState>
         target.Distribution = game.Distribution;
 
         var sharedTrade = Hub.Trade;
-        target.Trade = new TradeSettings
-        {
-            TradeWaitTime = sharedTrade.TradeWaitTime,
-            MaxTradeConfirmTime = sharedTrade.MaxTradeConfirmTime,
-            MinTradeCode = sharedTrade.MinTradeCode,
-            MaxTradeCode = sharedTrade.MaxTradeCode,
-            BannedTradeCodes = sharedTrade.BannedTradeCodes,
-            MaxDumpsPerTrade = sharedTrade.MaxDumpsPerTrade,
-            MaxDumpTradeTime = sharedTrade.MaxDumpTradeTime,
-            DumpTradeLegalityCheck = sharedTrade.DumpTradeLegalityCheck,
-            ItemTradeSpecies = game.ItemTradeSpecies,
-            ScreenOff = sharedTrade.ScreenOff,
-            DisallowNonNatives = sharedTrade.DisallowNonNatives,
-            DisallowTracked = sharedTrade.DisallowTracked,
-            UseTradePartnerDetails = sharedTrade.UseTradePartnerDetails,
-            DisallowTradeEvolve = sharedTrade.DisallowTradeEvolve,
-            EmitCountsOnStatusCheck = sharedTrade.EmitCountsOnStatusCheck,
-        };
+        var targetTrade = target.Trade;
+        targetTrade.TradeWaitTime = sharedTrade.TradeWaitTime;
+        targetTrade.MaxTradeConfirmTime = sharedTrade.MaxTradeConfirmTime;
+        targetTrade.MinTradeCode = sharedTrade.MinTradeCode;
+        targetTrade.MaxTradeCode = sharedTrade.MaxTradeCode;
+        targetTrade.BannedTradeCodes = sharedTrade.BannedTradeCodes;
+        targetTrade.MaxDumpsPerTrade = sharedTrade.MaxDumpsPerTrade;
+        targetTrade.MaxDumpTradeTime = sharedTrade.MaxDumpTradeTime;
+        targetTrade.DumpTradeLegalityCheck = sharedTrade.DumpTradeLegalityCheck;
+        targetTrade.ItemTradeSpecies = game.ItemTradeSpecies;
+        targetTrade.ScreenOff = sharedTrade.ScreenOff;
+        targetTrade.DisallowNonNatives = sharedTrade.DisallowNonNatives;
+        targetTrade.DisallowTracked = sharedTrade.DisallowTracked;
+        targetTrade.UseTradePartnerDetails = sharedTrade.UseTradePartnerDetails;
+        targetTrade.DisallowTradeEvolve = sharedTrade.DisallowTradeEvolve;
+        targetTrade.EmitCountsOnStatusCheck = sharedTrade.EmitCountsOnStatusCheck;
 
-        // Discord: per-game identity/channels + shared roles/moderation/links/embeds.
+        // Discord: per-profile identity/channels + shared roles/moderation/links/embeds.
+        // Update in place so live DiscordManager instances always see runtime config changes.
         var sharedDiscord = Hub.Discord;
-        target.Discord = new DiscordSettings
-        {
-            Token = game.Token,
-            BotGameStatus = game.BotGameStatus,
-            HelloResponse = game.HelloResponse,
-            ModuleBlacklist = game.ModuleBlacklist,
-            TradeEmbedSettings = game.TradeEmbedSettings,
-            ChannelWhitelist = game.ChannelWhitelist,
-            LoggingChannels = game.LoggingChannels,
-            TradeStartingChannels = game.TradeStartingChannels,
-            EchoChannels = game.EchoChannels,
+        var targetDiscord = target.Discord;
+        targetDiscord.Token = game.Token;
+        targetDiscord.BotGameStatus = game.BotGameStatus;
+        targetDiscord.HelloResponse = game.HelloResponse;
+        targetDiscord.ModuleBlacklist = game.ModuleBlacklist;
+        targetDiscord.TradeEmbedSettings = game.TradeEmbedSettings;
+        targetDiscord.ChannelWhitelist = game.ChannelWhitelist;
+        targetDiscord.LoggingChannels = game.LoggingChannels;
+        targetDiscord.TradeStartingChannels = game.TradeStartingChannels;
+        targetDiscord.EchoChannels = game.EchoChannels;
 
-            AsyncCommands = sharedDiscord.AsyncCommands,
-            BotColorStatusTradeOnly = sharedDiscord.BotColorStatusTradeOnly,
-            StreamLink = sharedDiscord.StreamLink,
-            DonationLink = sharedDiscord.DonationLink,
-            RoleCanTrade = sharedDiscord.RoleCanTrade,
-            RoleCanSeedCheck = sharedDiscord.RoleCanSeedCheck,
-            RoleCanClone = sharedDiscord.RoleCanClone,
-            RoleCanDump = sharedDiscord.RoleCanDump,
-            RoleCanGiveaway = sharedDiscord.RoleCanGiveaway,
-            RoleRemoteControl = sharedDiscord.RoleRemoteControl,
-            RoleSudo = sharedDiscord.RoleSudo,
-            RoleFavored = sharedDiscord.RoleFavored,
-            UserBlacklist = sharedDiscord.UserBlacklist,
-            GlobalSudoList = sharedDiscord.GlobalSudoList,
-            AllowGlobalSudo = sharedDiscord.AllowGlobalSudo,
-            ReturnPKMs = sharedDiscord.ReturnPKMs,
-            ReplyCannotUseCommandInChannel = sharedDiscord.ReplyCannotUseCommandInChannel,
-            ConvertPKMToShowdownSet = sharedDiscord.ConvertPKMToShowdownSet,
-            ConvertPKMReplyAnyChannel = sharedDiscord.ConvertPKMReplyAnyChannel,
-            UseTradeStartEmbeds = sharedDiscord.UseTradeStartEmbeds,
-            UseTradeEmbeds = sharedDiscord.UseTradeEmbeds,
-            AnnouncementEmbedSettings = sharedDiscord.AnnouncementEmbedSettings,
-        };
+        targetDiscord.AsyncCommands = sharedDiscord.AsyncCommands;
+        targetDiscord.BotColorStatusTradeOnly = sharedDiscord.BotColorStatusTradeOnly;
+        targetDiscord.StreamLink = sharedDiscord.StreamLink;
+        targetDiscord.DonationLink = sharedDiscord.DonationLink;
+        targetDiscord.RoleCanTrade = sharedDiscord.RoleCanTrade;
+        targetDiscord.RoleCanSeedCheck = sharedDiscord.RoleCanSeedCheck;
+        targetDiscord.RoleCanClone = sharedDiscord.RoleCanClone;
+        targetDiscord.RoleCanDump = sharedDiscord.RoleCanDump;
+        targetDiscord.RoleCanGiveaway = sharedDiscord.RoleCanGiveaway;
+        targetDiscord.RoleRemoteControl = sharedDiscord.RoleRemoteControl;
+        targetDiscord.RoleSudo = sharedDiscord.RoleSudo;
+        targetDiscord.RoleFavored = sharedDiscord.RoleFavored;
+        targetDiscord.UserBlacklist = sharedDiscord.UserBlacklist;
+        targetDiscord.GlobalSudoList = sharedDiscord.GlobalSudoList;
+        targetDiscord.AllowGlobalSudo = sharedDiscord.AllowGlobalSudo;
+        targetDiscord.ReturnPKMs = sharedDiscord.ReturnPKMs;
+        targetDiscord.ReplyCannotUseCommandInChannel = sharedDiscord.ReplyCannotUseCommandInChannel;
+        targetDiscord.ConvertPKMToShowdownSet = sharedDiscord.ConvertPKMToShowdownSet;
+        targetDiscord.ConvertPKMReplyAnyChannel = sharedDiscord.ConvertPKMReplyAnyChannel;
+        targetDiscord.UseTradeStartEmbeds = sharedDiscord.UseTradeStartEmbeds;
+        targetDiscord.UseTradeEmbeds = sharedDiscord.UseTradeEmbeds;
+        targetDiscord.AnnouncementEmbedSettings = sharedDiscord.AnnouncementEmbedSettings;
     }
 }
 

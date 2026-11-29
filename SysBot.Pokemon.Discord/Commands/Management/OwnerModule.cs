@@ -4,7 +4,7 @@ using PKHeX.Core;
 
 namespace SysBot.Pokemon.Discord;
 
-public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
+public class OwnerModule<T>(SysCordContext cord) : SudoModule<T> where T : PKM, new()
 {
     [Command("addSudo")]
     [Summary("Adds mentioned user(s) to global sudo")]
@@ -13,7 +13,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     {
         var users = Context.Message.MentionedUsers.Where(u => u.Id != Context.Client.CurrentUser.Id);
         var objects = users.Select(GetReference);
-        SysCord<T>.Runner.Hub.Config.Discord.GlobalSudoList.AddIfNew(objects);
+        cord.Settings.GlobalSudoList.AddIfNew(objects);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -24,7 +24,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     {
         var roles = Context.Message.MentionedRoles;
         var objects = roles.Select(GetRoleReference);
-        SysCord<T>.Runner.Hub.Config.Discord.RoleSudo.AddIfNew(objects);
+        cord.Settings.RoleSudo.AddIfNew(objects);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -35,7 +35,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     {
         var users = Context.Message.MentionedUsers.Where(u => u.Id != Context.Client.CurrentUser.Id);
         var objects = users.Select(GetReference);
-        SysCord<T>.Runner.Hub.Config.Discord.GlobalSudoList.RemoveAll(z => objects.Any(o => o.ID == z.ID));
+        cord.Settings.GlobalSudoList.RemoveAll(z => objects.Any(o => o.ID == z.ID));
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -46,7 +46,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     {
         var roles = Context.Message.MentionedRoles;
         var objects = roles.Select(GetRoleReference);
-        SysCord<T>.Runner.Hub.Config.Discord.RoleSudo.RemoveAll(z => objects.Any(o => o.ID == z.ID));
+        cord.Settings.RoleSudo.RemoveAll(z => objects.Any(o => o.ID == z.ID));
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -56,7 +56,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     public async Task AddChannel()
     {
         var obj = GetReference(Context.Message.Channel);
-        SysCord<T>.Runner.Hub.Config.Discord.ChannelWhitelist.AddIfNew([obj]);
+        cord.Settings.ChannelWhitelist.AddIfNew([obj]);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -66,7 +66,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     public async Task RemoveChannel()
     {
         var obj = GetReference(Context.Message.Channel);
-        SysCord<T>.Runner.Hub.Config.Discord.ChannelWhitelist.RemoveAll(z => z.ID == obj.ID);
+        cord.Settings.ChannelWhitelist.RemoveAll(z => z.ID == obj.ID);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -77,7 +77,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     public async Task AddDistributionChannel()
     {
         var obj = GetReference(Context.Message.Channel);
-        SysCord<T>.Runner.Hub.Config.Distribution.DistributionEmbedChannels.AddIfNew([obj]);
+        cord.HubConfig.Distribution.DistributionEmbedChannels.AddIfNew([obj]);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -88,7 +88,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     public async Task RemoveDistributionChannel()
     {
         var obj = GetReference(Context.Message.Channel);
-        SysCord<T>.Runner.Hub.Config.Distribution.DistributionEmbedChannels.RemoveAll(z => z.ID == obj.ID);
+        cord.HubConfig.Distribution.DistributionEmbedChannels.RemoveAll(z => z.ID == obj.ID);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -98,13 +98,13 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     [RequireOwner]
     public async Task BanTradeCodeAsync([Summary("Trade Code")] uint code)
     {
-        if (SysCord<T>.Runner.Hub.Config.Trade.BannedTradeCodes.Contains(code))
+        if (cord.HubConfig.Trade.BannedTradeCodes.Contains(code))
         {
             await ReplyAsync("Code already banned.").ConfigureAwait(false);
             return;
         }
 
-        SysCord<T>.Runner.Hub.Config.Trade.BannedTradeCodes.Add(code);
+        cord.HubConfig.Trade.BannedTradeCodes.Add(code);
         await ReplyAsync("Done.").ConfigureAwait(false);
     }
 
@@ -115,7 +115,7 @@ public class OwnerModule<T> : SudoModule<T> where T : PKM, new()
     public async Task ReintializeLegality()
     {
         var message = await ReplyAsync("Re-Initializing Legality Settings...").ConfigureAwait(false);
-        AutoLegalityWrapper.InitializeAutoLegality(SysCord<T>.Runner.Hub.Config.Legality);
+        AutoLegalityWrapper.InitializeAutoLegality(cord.HubConfig.Legality);
         await message.ModifyAsync(msg => msg.Content = "Done").ConfigureAwait(false);
     }
 
