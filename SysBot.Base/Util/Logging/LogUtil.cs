@@ -13,33 +13,33 @@ namespace SysBot.Base;
 public static class LogUtil
 {
     private static readonly string WorkingDirectory = Path.GetDirectoryName(Environment.ProcessPath)!;
-    private static readonly ConcurrentDictionary<string, Logger> GameLoggers = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Logger> ProfileLoggers = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Lock ConfigLock = new();
-    private static readonly AsyncLocal<string?> CurrentGameTag = new();
+    private static readonly AsyncLocal<string?> CurrentProfileTag = new();
 
     /// <summary>
-    /// Ambient game tag for the current async execution flow (e.g. "SV", "LZA", "BDSP").
+    /// Ambient profile tag for the current async execution flow (e.g. "SV", "SV-2", "LZA", "BDSP").
     /// Automatically flows across awaits inside bot loops and Discord command handlers.
     /// </summary>
-    public static string? CurrentGame
+    public static string? CurrentProfile
     {
-        get => CurrentGameTag.Value;
-        set => CurrentGameTag.Value = value;
+        get => CurrentProfileTag.Value;
+        set => CurrentProfileTag.Value = value;
     }
 
     /// <summary>
-    /// Optional resolver that maps a log identity (e.g. Switch IP/label) to a game tag (e.g. "SV", "LZA")
-    /// for routing logs to per-game files (<c>logs/SysBotLog_{tag}.txt</c>).
+    /// Optional resolver that maps a log identity (e.g. Switch IP/label) to a profile tag (e.g. "SV", "SV-2", "LZA")
+    /// for routing logs to per-profile files (<c>logs/SysBotLog_{tag}.txt</c>).
     /// </summary>
-    public static Func<string, string?>? GameTagResolver { get; set; }
+    public static Func<string, string?>? ProfileTagResolver { get; set; }
 
     /// <summary>
-    /// Resolves the game tag for a log entry, preferring explicit identity resolution and falling back to <see cref="CurrentGame"/>.
+    /// Resolves the profile tag for a log entry, preferring explicit identity resolution and falling back to <see cref="CurrentProfile"/>.
     /// </summary>
-    public static string? ResolveGameTag(string identity)
+    public static string? ResolveProfileTag(string identity)
     {
-        var resolved = GameTagResolver?.Invoke(identity);
-        return !string.IsNullOrWhiteSpace(resolved) ? resolved : CurrentGameTag.Value;
+        var resolved = ProfileTagResolver?.Invoke(identity);
+        return !string.IsNullOrWhiteSpace(resolved) ? resolved : CurrentProfileTag.Value;
     }
 
     static LogUtil()
@@ -68,14 +68,14 @@ public static class LogUtil
         WriteBom = true,
     };
 
-    private static Logger GetLogger(string? gameTag)
+    private static Logger GetLogger(string? profileTag)
     {
-        if (string.IsNullOrWhiteSpace(gameTag) || !LogConfig.LoggingEnabled)
+        if (string.IsNullOrWhiteSpace(profileTag) || !LogConfig.LoggingEnabled)
             return Logger;
 
-        return GameLoggers.GetOrAdd(gameTag, static tag =>
+        return ProfileLoggers.GetOrAdd(profileTag, static tag =>
         {
-            var loggerName = $"GameLog.{tag}";
+            var loggerName = $"ProfileLog.{tag}";
             lock (ConfigLock)
             {
                 var config = LogManager.Configuration ?? new LoggingConfiguration();
@@ -95,13 +95,13 @@ public static class LogUtil
 
     private static Logger GetLoggerForIdentity(string identity)
     {
-        var tag = ResolveGameTag(identity);
+        var tag = ResolveProfileTag(identity);
         return GetLogger(tag);
     }
 
     private static readonly Logger Logger = LogManager.GetLogger(nameof(LogUtil));
     public static void LogText(string message) => Logger.Log(LogLevel.Info, message);
-    public static void LogText(string message, string? gameTag) => GetLogger(gameTag).Log(LogLevel.Info, message);
+    public static void LogText(string message, string? profileTag) => GetLogger(profileTag).Log(LogLevel.Info, message);
 
     // hook in here if you want to forward the message elsewhere???
     public static readonly List<ILogForwarder> Forwarders = [];

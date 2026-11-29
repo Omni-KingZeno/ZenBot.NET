@@ -6,7 +6,7 @@ namespace SysBot.Pokemon;
 public interface IPokeBotRunner
 {
     PokeTradeHubConfig Config { get; }
-    ProgramMode Mode { get; }
+    GameMode Mode { get; }
     string ProfileName { get; set; }
     bool RunOnce { get; }
     bool IsRunning { get; }
@@ -30,7 +30,7 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
     public PokeTradeHub<T> Hub => hub;
 
     public PokeTradeHubConfig Config => Hub.Config;
-    public ProgramMode Mode => Hub.Config.Mode;
+    public GameMode Mode => Hub.Config.Mode;
 
     private string? _profileName;
     public string ProfileName
@@ -47,7 +47,7 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
 
     public override void Add(RoutineExecutor<PokeBotState> bot)
     {
-        bot.LogGameTag = ProfileName;
+        bot.LogProfileTag = ProfileName;
         base.Add(bot);
         if (bot is PokeRoutineExecutorBase b && b.Config.InitialRoutine.IsTradeBot())
             Hub.Bots.Add(b);
@@ -107,10 +107,10 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
 
     private void AddTradeBotMonitors()
     {
-        var gameTag = ProfileName;
+        var profileTag = ProfileName;
         Task.Run(async () =>
         {
-            LogUtil.CurrentGame = gameTag;
+            LogUtil.CurrentProfile = profileTag;
             await new QueueMonitor<T>(Hub).MonitorOpenQueue(CancellationToken.None).ConfigureAwait(false);
         });
 

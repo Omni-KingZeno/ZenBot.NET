@@ -9,15 +9,15 @@ public class LogModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
 {
     private static readonly Dictionary<ulong, ChannelLogger> Channels = [];
 
-    public static void RestoreLogging(DiscordSocketClient discord, DiscordSettings settings, string? gameTag = null)
+    public static void RestoreLogging(DiscordSocketClient discord, DiscordSettings settings, string? profileTag = null)
     {
         foreach (var ch in settings.LoggingChannels)
         {
             if (!Channels.ContainsKey(ch.ID) && discord.GetChannel(ch.ID) is ISocketMessageChannel c)
-                AddLogChannel(c, ch.ID, gameTag);
+                AddLogChannel(c, ch.ID, profileTag);
         }
 
-        var identity = string.IsNullOrWhiteSpace(gameTag) ? "Discord" : $"Discord[{gameTag}]";
+        var identity = string.IsNullOrWhiteSpace(profileTag) ? "Discord" : $"Discord[{profileTag}]";
         LogUtil.LogInfo("Added logging to Discord channel(s) on Bot startup.", identity);
     }
 
@@ -41,9 +41,9 @@ public class LogModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
         await ReplyAsync("Added logging output to this channel!").ConfigureAwait(false);
     }
 
-    private static void AddLogChannel(ISocketMessageChannel c, ulong cid, string? gameTag = null)
+    private static void AddLogChannel(ISocketMessageChannel c, ulong cid, string? profileTag = null)
     {
-        var logger = new ChannelLogger(cid, c, gameTag);
+        var logger = new ChannelLogger(cid, c, profileTag);
         LogUtil.Forwarders.Add(logger);
         Channels.Add(cid, logger);
     }

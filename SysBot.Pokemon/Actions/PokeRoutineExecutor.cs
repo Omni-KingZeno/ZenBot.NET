@@ -9,22 +9,22 @@ public abstract class PokeRoutineExecutor<T>(IConsoleBotManaged<IConsoleConnecti
     : PokeRoutineExecutorBase(Config)
     where T : PKM, new()
 {
-    private static readonly string? GameTag = typeof(T) switch
+    private static readonly string? DefaultProfileTag = typeof(T) switch
     {
-        var t when t == typeof(PB7) => nameof(ProgramMode.LGPE),
-        var t when t == typeof(PK8) => nameof(ProgramMode.SWSH),
-        var t when t == typeof(PB8) => nameof(ProgramMode.BDSP),
-        var t when t == typeof(PA8) => nameof(ProgramMode.LA),
-        var t when t == typeof(PK9) => nameof(ProgramMode.SV),
-        var t when t == typeof(PA9) => nameof(ProgramMode.LZA),
+        var t when t == typeof(PB7) => nameof(GameMode.LGPE),
+        var t when t == typeof(PK8) => nameof(GameMode.SWSH),
+        var t when t == typeof(PB8) => nameof(GameMode.BDSP),
+        var t when t == typeof(PA8) => nameof(GameMode.LA),
+        var t when t == typeof(PK9) => nameof(GameMode.SV),
+        var t when t == typeof(PA9) => nameof(GameMode.LZA),
         _ => null,
     };
 
-    private string? _logGameTag;
-    public override string? LogGameTag
+    private string? _logProfileTag;
+    public override string? LogProfileTag
     {
-        get => string.IsNullOrWhiteSpace(_logGameTag) ? GameTag : _logGameTag;
-        set => _logGameTag = value;
+        get => string.IsNullOrWhiteSpace(_logProfileTag) ? DefaultProfileTag : _logProfileTag;
+        set => _logProfileTag = value;
     }
     protected static byte[] Require(byte[] data, int length)
     {

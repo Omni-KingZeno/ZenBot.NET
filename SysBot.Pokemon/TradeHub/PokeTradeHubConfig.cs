@@ -12,7 +12,7 @@ public sealed class PokeTradeHubConfig : BaseConfig
     private const string Integration = nameof(Integration);
 
     [Category(BotConfig), Description("Default game mode used when adding new bots or migrating legacy configs.")]
-    public ProgramMode Mode { get; set; } = ProgramMode.LZA;
+    public GameMode Mode { get; set; } = GameMode.LZA;
 
     [Category(BotConfig), Description("Program Dark Mode theme. Restart to apply changes.")]
     public bool DarkMode { get; set; } = false;
@@ -83,7 +83,7 @@ public sealed class PokeTradeHubConfig : BaseConfig
     public FavoredPrioritySettings Favoritism { get; set; } = new();
 }
 
-public enum ProgramMode
+public enum GameMode
 {
     LGPE = 0,
     SWSH = 1,

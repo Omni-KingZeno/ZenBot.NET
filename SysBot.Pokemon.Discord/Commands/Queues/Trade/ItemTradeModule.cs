@@ -28,7 +28,7 @@ public class ItemTradeModule<T> : ModuleBase<SocketCommandContext> where T : PKM
     {
         var mode = Info.Hub.Config.Mode;
         var spec = Info.Hub.Config.Trade.ItemTradeSpecies;
-        if (mode is ProgramMode.LGPE or ProgramMode.LA)
+        if (mode is GameMode.LGPE or GameMode.LA)
         {
             await ReplyAsync($"{Context.User.Mention}, Item Trades are not supported in {mode}.").ConfigureAwait(false);
             return;
@@ -36,9 +36,9 @@ public class ItemTradeModule<T> : ModuleBase<SocketCommandContext> where T : PKM
 
         var defaultSpecies = mode switch
         {
-            ProgramMode.SWSH => Species.Yamper,
-            ProgramMode.BDSP => Species.Pelipper,
-            ProgramMode.SV   => Species.Greavard,
+            GameMode.SWSH => Species.Yamper,
+            GameMode.BDSP => Species.Pelipper,
+            GameMode.SV   => Species.Greavard,
             _ => Species.Delibird,
         };
         var sav = AutoLegalityWrapper.GetTrainerInfo<T>();

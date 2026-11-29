@@ -139,7 +139,6 @@ public sealed partial class SysCord<T> where T : PKM, new()
         _services = ConfigureServices();
 
         // Distribution embeds: resolve channels lazily (cache first, REST fallback) and wrap idle-distribution notifiers.
-        DistributionEmbeds.ChannelLookup = id => Client.GetChannel(id) as ISocketMessageChannel;
         async Task<IMessageChannel?> ResolveChannelAsync(ulong id) =>
             Client.GetChannel(id) as IMessageChannel ?? await Client.GetChannelAsync(id).ConfigureAwait(false) as IMessageChannel;
         Hub.Queues.DistributionNotifierFactory = inner => new DistributionEmbedNotifier<T>(inner, Hub, ResolveChannelAsync);
@@ -205,7 +204,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
     public async Task MainAsync(string apiToken, CancellationToken token)
     {
         SysCordSettings.Current = CordContext;
-        LogUtil.CurrentGame = ProfileTag;
+        LogUtil.CurrentProfile = ProfileTag;
 
         // Centralize the logic for commands into a separate method.
         await InitCommands().ConfigureAwait(false);
@@ -272,7 +271,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
     private async Task HandleMessageAsync(SocketMessage arg)
     {
         SysCordSettings.Current = CordContext;
-        LogUtil.CurrentGame = ProfileTag;
+        LogUtil.CurrentProfile = ProfileTag;
 
         // Bail out if it's a System Message.
         if (arg is not SocketUserMessage msg)
@@ -411,7 +410,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
     private async Task LoadLoggingAndEcho()
     {
         SysCordSettings.Current = CordContext;
-        LogUtil.CurrentGame = ProfileTag;
+        LogUtil.CurrentProfile = ProfileTag;
 
         if (MessageChannelsLoaded)
             return;

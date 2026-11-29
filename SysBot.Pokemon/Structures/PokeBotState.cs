@@ -11,7 +11,7 @@ public sealed class PokeBotState : BotState<PokeRoutineType, SwitchConnectionCon
     /// <summary>
     /// Game mode this bot runs on. Null for legacy configs (falls back to <see cref="PokeTradeHubConfig.Mode"/>).
     /// </summary>
-    public ProgramMode? Mode { get; set; }
+    public GameMode? Mode { get; set; }
 
     /// <summary>
     /// Optional profile name grouping bots onto the same hub/Discord bot (e.g. "SV", "SV-2").

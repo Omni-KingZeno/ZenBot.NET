@@ -16,7 +16,7 @@ public class EchoModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
 
     private static readonly Dictionary<ulong, EchoChannel> Channels = [];
 
-    public static void RestoreChannels(DiscordSocketClient discord, DiscordSettings cfg, string? gameTag = null)
+    public static void RestoreChannels(DiscordSocketClient discord, DiscordSettings cfg, string? profileTag = null)
     {
         foreach (var ch in cfg.EchoChannels)
         {
@@ -26,7 +26,7 @@ public class EchoModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
 
         if (cfg.EchoChannels.List.Count > 0)
         {
-            var identity = string.IsNullOrWhiteSpace(gameTag) ? "Echo" : $"Echo[{gameTag}]";
+            var identity = string.IsNullOrWhiteSpace(profileTag) ? "Echo" : $"Echo[{profileTag}]";
             LogUtil.LogInfo("Added echo notification to Discord channel(s) on Bot startup.", identity);
         }
     }

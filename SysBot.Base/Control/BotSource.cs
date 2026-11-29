@@ -19,7 +19,7 @@ public class BotSource<T>(RoutineExecutor<T> Bot)
 
         Task.Run(async () =>
         {
-            LogUtil.CurrentGame = Bot.LogGameTag;
+            LogUtil.CurrentProfile = Bot.LogProfileTag;
             await Bot.HardStop()
                 .ContinueWith(ReportFailure, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously)
                 .ContinueWith(_ => IsPaused = IsRunning = IsStopping = false).ConfigureAwait(false);
@@ -34,7 +34,7 @@ public class BotSource<T>(RoutineExecutor<T> Bot)
         IsPaused = true;
         Task.Run(() =>
         {
-            LogUtil.CurrentGame = Bot.LogGameTag;
+            LogUtil.CurrentProfile = Bot.LogProfileTag;
             Bot.SoftStop();
         })
             .ContinueWith(ReportFailure, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously)
@@ -52,7 +52,7 @@ public class BotSource<T>(RoutineExecutor<T> Bot)
         IsRunning = true;
         Task.Run(async () =>
         {
-            LogUtil.CurrentGame = Bot.LogGameTag;
+            LogUtil.CurrentProfile = Bot.LogProfileTag;
             await Bot.RunAsync(Source.Token)
                 .ContinueWith(ReportFailure, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously)
                 .ContinueWith(_ => IsRunning = false).ConfigureAwait(false);
@@ -64,7 +64,7 @@ public class BotSource<T>(RoutineExecutor<T> Bot)
         bool ok = true;
         Task.Run(() =>
         {
-            LogUtil.CurrentGame = Bot.LogGameTag;
+            LogUtil.CurrentProfile = Bot.LogProfileTag;
             Bot.Connection.Reset();
         }).ContinueWith(task =>
         {
@@ -83,7 +83,7 @@ public class BotSource<T>(RoutineExecutor<T> Bot)
         Stop();
         Task.Run(async () =>
         {
-            LogUtil.CurrentGame = Bot.LogGameTag;
+            LogUtil.CurrentProfile = Bot.LogProfileTag;
             try
             {
                 Bot.Connection.Connect();

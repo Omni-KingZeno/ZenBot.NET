@@ -17,17 +17,17 @@ public class PokeHubTests
     {
         var cfg = new ProgramConfig
         {
-            Hub = { Mode = ProgramMode.LZA },
+            Hub = { Mode = GameMode.LZA },
             Bots =
             [
-                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "192.168.0.10", Port = 6000 }, Mode = ProgramMode.LZA, InitialRoutine = PokeRoutineType.FlexTrade },
-                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "192.168.0.11", Port = 6000 }, Mode = ProgramMode.SV, InitialRoutine = PokeRoutineType.LinkTrade },
+                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "192.168.0.10", Port = 6000 }, Mode = GameMode.LZA, InitialRoutine = PokeRoutineType.FlexTrade },
+                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "192.168.0.11", Port = 6000 }, Mode = GameMode.SV, InitialRoutine = PokeRoutineType.LinkTrade },
                 new PokeBotState { Connection = new SwitchConnectionConfig { IP = "192.168.0.12", Port = 6000 }, Mode = null, InitialRoutine = PokeRoutineType.FlexTrade },
             ],
         };
 
         cfg.EnsurePrimaryHubSynced();
-        var lzaGame = cfg.GetGameHubSettings(ProgramMode.LZA);
+        var lzaGame = cfg.GetProfileSettings(GameMode.LZA);
         lzaGame.Token = "lza-token";
         lzaGame.HelloResponse = "Dede {0}!";
         lzaGame.TradeEmbedSettings.UsePlusMoveEmoji = true;
@@ -36,7 +36,7 @@ public class PokeHubTests
         lzaGame.Queues.CanQueue = true;
         lzaGame.ItemTradeSpecies = Species.Pikachu;
 
-        var svGame = cfg.GetGameHubSettings(ProgramMode.SV);
+        var svGame = cfg.GetProfileSettings(GameMode.SV);
         svGame.Token = "sv-token";
         svGame.HelloResponse = "Hi {0}!";
         svGame.TradeEmbedSettings.UseTeraEmoji = true;
@@ -54,12 +54,12 @@ public class PokeHubTests
         loaded.Should().NotBeNull();
         loaded!.EnsurePrimaryHubSynced();
         loaded.Bots.Should().HaveCount(3);
-        loaded.Bots[0].Mode.Should().Be(ProgramMode.LZA);
-        loaded.Bots[1].Mode.Should().Be(ProgramMode.SV);
+        loaded.Bots[0].Mode.Should().Be(GameMode.LZA);
+        loaded.Bots[1].Mode.Should().Be(GameMode.SV);
         loaded.Bots[2].Mode.Should().BeNull();
 
-        var builtLza = loaded.BuildHubConfig(ProgramMode.LZA);
-        var builtSv = loaded.BuildHubConfig(ProgramMode.SV);
+        var builtLza = loaded.BuildHubConfig(GameMode.LZA);
+        var builtSv = loaded.BuildHubConfig(GameMode.SV);
 
         builtLza.Discord.Token.Should().Be("lza-token");
         builtSv.Discord.Token.Should().Be("sv-token");
@@ -91,20 +91,20 @@ public class PokeHubTests
     {
         var cfg = new ProgramConfig
         {
-            Hub = { Mode = ProgramMode.SV },
+            Hub = { Mode = GameMode.SV },
             Bots =
             [
-                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "10.0.0.1", Port = 6000 }, Mode = ProgramMode.SV, Profile = "SV-Main", InitialRoutine = PokeRoutineType.FlexTrade },
-                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "10.0.0.2", Port = 6000 }, Mode = ProgramMode.SV, Profile = "SV-Main", InitialRoutine = PokeRoutineType.FlexTrade },
-                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "10.0.0.3", Port = 6000 }, Mode = ProgramMode.SV, Profile = "SV-Alt", InitialRoutine = PokeRoutineType.FlexTrade },
+                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "10.0.0.1", Port = 6000 }, Mode = GameMode.SV, Profile = "SV-Main", InitialRoutine = PokeRoutineType.FlexTrade },
+                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "10.0.0.2", Port = 6000 }, Mode = GameMode.SV, Profile = "SV-Main", InitialRoutine = PokeRoutineType.FlexTrade },
+                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "10.0.0.3", Port = 6000 }, Mode = GameMode.SV, Profile = "SV-Alt", InitialRoutine = PokeRoutineType.FlexTrade },
             ],
         };
 
-        var mainHub = cfg.GetGameHubSettings("SV-Main", ProgramMode.SV);
+        var mainHub = cfg.GetProfileSettings("SV-Main", GameMode.SV);
         mainHub.Token = "token-sv-main";
         mainHub.HelloResponse = "Main {0}!";
 
-        var altHub = cfg.GetGameHubSettings("SV-Alt", ProgramMode.SV);
+        var altHub = cfg.GetProfileSettings("SV-Alt", GameMode.SV);
         altHub.Token = "token-sv-alt";
         altHub.HelloResponse = "Alt {0}!";
         altHub.Distribution.DistributeWhileIdle = false;
@@ -117,14 +117,14 @@ public class PokeHubTests
         loaded.GetBotProfile(loaded.Bots[0]).Should().Be("SV-Main");
         loaded.GetBotProfile(loaded.Bots[1]).Should().Be("SV-Main");
         loaded.GetBotProfile(loaded.Bots[2]).Should().Be("SV-Alt");
-        loaded.GetProfileMode("SV-Main").Should().Be(ProgramMode.SV);
-        loaded.GetProfileMode("SV-Alt").Should().Be(ProgramMode.SV);
+        loaded.GetProfileMode("SV-Main").Should().Be(GameMode.SV);
+        loaded.GetProfileMode("SV-Alt").Should().Be(GameMode.SV);
 
-        var builtMain = loaded.BuildHubConfig("SV-Main", ProgramMode.SV);
-        var builtAlt = loaded.BuildHubConfig("SV-Alt", ProgramMode.SV);
+        var builtMain = loaded.BuildHubConfig("SV-Main", GameMode.SV);
+        var builtAlt = loaded.BuildHubConfig("SV-Alt", GameMode.SV);
 
-        builtMain.Mode.Should().Be(ProgramMode.SV);
-        builtAlt.Mode.Should().Be(ProgramMode.SV);
+        builtMain.Mode.Should().Be(GameMode.SV);
+        builtAlt.Mode.Should().Be(GameMode.SV);
         builtMain.Discord.Token.Should().Be("token-sv-main");
         builtAlt.Discord.Token.Should().Be("token-sv-alt");
         builtMain.Discord.HelloResponse.Should().Be("Main {0}!");

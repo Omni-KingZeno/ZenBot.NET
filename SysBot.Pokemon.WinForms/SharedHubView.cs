@@ -20,7 +20,7 @@ internal sealed class SharedHubView(PokeTradeHubConfig hub)
     private readonly SharedDiscordView _discord = new(hub.Discord);
 
     [Category(BotConfig), Description("Default game mode used when adding new bots or migrating legacy configs.")]
-    public ProgramMode DefaultMode
+    public GameMode DefaultMode
     {
         get => hub.Mode;
         set => hub.Mode = value;

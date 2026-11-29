@@ -5,27 +5,27 @@ namespace SysBot.Pokemon.WinForms;
 
 public static class InitUtil
 {
-    public static void InitializeStubs(ProgramMode mode)
+    public static void InitializeStubs(GameMode mode)
     {
         var sav = GetFakeSaveFile(mode);
         SetupItemTradeSpecies(sav);
         SetUpSpriteCreator(sav);
     }
 
-    public static void UpdateSpeciesVersion(ProgramMode mode)
+    public static void UpdateSpeciesVersion(GameMode mode)
     {
         var sav = GetFakeSaveFile(mode);
         SetupItemTradeSpecies(sav);
     }
 
-    private static SaveFile GetFakeSaveFile(ProgramMode mode) => mode switch
+    private static SaveFile GetFakeSaveFile(GameMode mode) => mode switch
     {
-        ProgramMode.LGPE => new SAV7b(),
-        ProgramMode.SWSH => new SAV8SWSH(),
-        ProgramMode.BDSP => new SAV8BS(),
-        ProgramMode.LA   => new SAV8LA(),
-        ProgramMode.SV   => new SAV9SV(),
-        ProgramMode.LZA  => new SAV9ZA(),
+        GameMode.LGPE => new SAV7b(),
+        GameMode.SWSH => new SAV8SWSH(),
+        GameMode.BDSP => new SAV8BS(),
+        GameMode.LA   => new SAV8LA(),
+        GameMode.SV   => new SAV9SV(),
+        GameMode.LZA  => new SAV9ZA(),
         _ => throw new ArgumentOutOfRangeException(nameof(mode)),
     };
 

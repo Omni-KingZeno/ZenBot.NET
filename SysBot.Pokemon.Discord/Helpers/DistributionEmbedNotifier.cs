@@ -1,5 +1,4 @@
 using Discord;
-using Discord.WebSocket;
 using PKHeX.Core;
 using SysBot.Base;
 using SysBot.Pokemon.Discord.Helpers;
@@ -9,7 +8,7 @@ namespace SysBot.Pokemon.Discord;
 public sealed class DistributionEmbedNotifier<T>(
     IPokeTradeNotifier<T> inner,
     PokeTradeHub<T> hub,
-    Func<ulong, Task<IMessageChannel?>>? channelLookup = null)
+    Func<ulong, Task<IMessageChannel?>> channelLookup)
     : IPokeTradeNotifier<T> where T : PKM, new()
 {
     public Action<PokeRoutineExecutor<T>>? OnFinish { set => inner.OnFinish = value; }
@@ -88,12 +87,10 @@ public sealed class DistributionEmbedNotifier<T>(
         {
             try
             {
-                var ch = channelLookup is not null
-                    ? await channelLookup(channel.ID).ConfigureAwait(false)
-                    : DistributionEmbeds.GetChannel(channel.ID);
+                var ch = await channelLookup(channel.ID).ConfigureAwait(false);
                 if (ch is null)
                 {
-                    LogUtil.LogError($"Distribution embed channel {channel.ID} could not be resolved by {hub.Config.Mode} Discord bot.", nameof(DistributionEmbedNotifier<>));
+                    LogUtil.LogError($"Distribution embed channel {channel.ID} could not be resolved by {LogUtil.CurrentProfile ?? hub.Config.Mode.ToString()} Discord bot.", nameof(DistributionEmbedNotifier<>));
                     continue;
                 }
 

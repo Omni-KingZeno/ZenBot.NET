@@ -7,7 +7,7 @@ namespace SysBot.Pokemon.Discord;
 public class HelpModule(CommandService Service, InteractiveService Interactive, SysCordContext cord, IServiceProvider services) : ModuleBase<SocketCommandContext>
 {
     private const string PictoGuideUrl = "https://raw.githubusercontent.com/Omni-KingZeno/Pokemon-Sprites/refs/heads/main/Bot/PictoCodeChart.png";
-    private bool IsLGPE => cord.HubConfig.Mode == ProgramMode.LGPE;
+    private bool IsLGPE => cord.HubConfig.Mode == GameMode.LGPE;
 
     private static readonly HashSet<string> TradeCommandNames = new(StringComparer.OrdinalIgnoreCase)
     {

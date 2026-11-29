@@ -3,17 +3,17 @@ using SysBot.Base;
 
 namespace SysBot.Pokemon.Discord;
 
-public class ChannelLogger(ulong ChannelID, ISocketMessageChannel Channel, string? GameTag = null) : ILogForwarder
+public class ChannelLogger(ulong ChannelID, ISocketMessageChannel Channel, string? ProfileTag = null) : ILogForwarder
 {
     public ulong ChannelID { get; } = ChannelID;
     public string ChannelName => Channel.Name;
 
     public void Forward(string message, string identity)
     {
-        if (!string.IsNullOrWhiteSpace(GameTag))
+        if (!string.IsNullOrWhiteSpace(ProfileTag))
         {
-            var resolved = LogUtil.ResolveGameTag(identity);
-            if (!string.IsNullOrWhiteSpace(resolved) && !resolved.Equals(GameTag, StringComparison.OrdinalIgnoreCase))
+            var resolved = LogUtil.ResolveProfileTag(identity);
+            if (!string.IsNullOrWhiteSpace(resolved) && !resolved.Equals(ProfileTag, StringComparison.OrdinalIgnoreCase))
                 return;
         }
 
