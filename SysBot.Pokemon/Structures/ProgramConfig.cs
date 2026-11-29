@@ -8,24 +8,77 @@ public class ProgramConfig : BotList<PokeBotState>
     public PokeTradeHubConfig Hub { get; set; } = new();
 
     /// <summary>
-    /// Compact per-game overrides (Discord token/channels and distribution settings).
+    /// Compact per-profile overrides (Discord token/channels, queues, timings, distribution settings).
+    /// Keyed by profile name (defaults to game mode name like "LZA", "SV", or custom names like "SV-2").
     /// All other settings are shared from <see cref="Hub"/>.
     /// </summary>
-    public Dictionary<ProgramMode, GameHubSettings> GameHubs { get; set; } = [];
+    public Dictionary<string, GameHubSettings> GameHubs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public int Width { get; set; }
     public int Height { get; set; }
     public static Version Version { get; } = new Version(5, 8, 3);
 
     /// <summary>
+    /// Returns the effective profile name for a bot (defaults to its game mode name if not explicitly set).
+    /// </summary>
+    public string GetBotProfile(PokeBotState bot)
+    {
+        if (!string.IsNullOrWhiteSpace(bot.Profile))
+            return bot.Profile.Trim();
+        return (bot.Mode ?? Hub.Mode).ToString();
+    }
+
+    /// <summary>
+    /// Resolves the <see cref="ProgramMode"/> for a profile name.
+    /// </summary>
+    public ProgramMode GetProfileMode(string profile)
+    {
+        if (TryGetGameHub(profile, out _, out var existing) && existing.Mode.HasValue)
+            return existing.Mode.Value;
+        if (Enum.TryParse<ProgramMode>(profile, ignoreCase: true, out var parsed))
+            return parsed;
+        return Hub.Mode;
+    }
+
+    private bool TryGetGameHub(string profile, out string actualKey, out GameHubSettings settings)
+    {
+        if (GameHubs.TryGetValue(profile, out settings!))
+        {
+            actualKey = profile;
+            return true;
+        }
+        foreach (var (k, v) in GameHubs)
+        {
+            if (k.Equals(profile, StringComparison.OrdinalIgnoreCase))
+            {
+                actualKey = k;
+                settings = v;
+                return true;
+            }
+        }
+        actualKey = profile;
+        settings = null!;
+        return false;
+    }
+
+    /// <summary>
     /// Ensures the primary game mode's <see cref="GameHubSettings"/> entry exists and stays synced with legacy <see cref="Hub"/> fields.
+    /// Also backfills <see cref="GameHubSettings.Mode"/> for any legacy entries loaded from JSON.
     /// </summary>
     public void EnsurePrimaryHubSynced()
     {
-        if (!GameHubs.TryGetValue(Hub.Mode, out var primary))
+        foreach (var (key, entry) in GameHubs)
+        {
+            if (!entry.Mode.HasValue && Enum.TryParse<ProgramMode>(key, ignoreCase: true, out var parsed))
+                entry.Mode = parsed;
+        }
+
+        var primaryKey = Hub.Mode.ToString();
+        if (!TryGetGameHub(primaryKey, out _, out var primary))
         {
             primary = new GameHubSettings
             {
+                Mode = Hub.Mode,
                 Token = Hub.Discord.Token,
                 BotGameStatus = Hub.Discord.BotGameStatus,
                 HelloResponse = Hub.Discord.HelloResponse,
@@ -40,10 +93,11 @@ public class ProgramConfig : BotList<PokeBotState>
                 ItemTradeSpecies = Hub.Trade.ItemTradeSpecies,
                 Distribution = Hub.Distribution,
             };
-            GameHubs[Hub.Mode] = primary;
+            GameHubs[primaryKey] = primary;
         }
         else
         {
+            primary.Mode ??= Hub.Mode;
             // Keep legacy Hub fields mirrored for backwards compatibility with ConsoleApp/single-game configs.
             Hub.Discord.Token = primary.Token;
             Hub.Discord.BotGameStatus = primary.BotGameStatus;
@@ -62,27 +116,43 @@ public class ProgramConfig : BotList<PokeBotState>
     }
 
     /// <summary>
-    /// Gets or creates the compact per-game <see cref="GameHubSettings"/> for <paramref name="mode"/>.
+    /// Gets or creates the compact per-game <see cref="GameHubSettings"/> for <paramref name="mode"/> (using the default profile name).
     /// </summary>
-    public GameHubSettings GetGameHubSettings(ProgramMode mode)
+    public GameHubSettings GetGameHubSettings(ProgramMode mode) => GetGameHubSettings(mode.ToString(), mode);
+
+    /// <summary>
+    /// Gets or creates the compact <see cref="GameHubSettings"/> for a named <paramref name="profile"/>.
+    /// </summary>
+    public GameHubSettings GetGameHubSettings(string profile, ProgramMode? mode = null)
     {
         EnsurePrimaryHubSynced();
-        if (GameHubs.TryGetValue(mode, out var existing))
+        var key = string.IsNullOrWhiteSpace(profile) ? (mode ?? Hub.Mode).ToString() : profile.Trim();
+        if (TryGetGameHub(key, out _, out var existing))
+        {
+            if (!existing.Mode.HasValue)
+                existing.Mode = mode ?? GetProfileMode(key);
             return existing;
+        }
 
-        var created = new GameHubSettings();
-        GameHubs[mode] = created;
+        var resolvedMode = mode ?? (Enum.TryParse<ProgramMode>(key, ignoreCase: true, out var parsed) ? parsed : Hub.Mode);
+        var created = new GameHubSettings { Mode = resolvedMode };
+        GameHubs[key] = created;
         return created;
     }
 
     /// <summary>
-    /// Builds a runtime <see cref="PokeTradeHubConfig"/> for <paramref name="mode"/> that shares all global settings
-    /// from <see cref="Hub"/> by reference and applies the per-game <see cref="GameHubSettings"/>.
+    /// Builds a runtime <see cref="PokeTradeHubConfig"/> for <paramref name="mode"/> (default profile).
     /// </summary>
-    public PokeTradeHubConfig BuildHubConfig(ProgramMode mode)
+    public PokeTradeHubConfig BuildHubConfig(ProgramMode mode) => BuildHubConfig(mode.ToString(), mode);
+
+    /// <summary>
+    /// Builds a runtime <see cref="PokeTradeHubConfig"/> for a named <paramref name="profile"/> that shares all global settings
+    /// from <see cref="Hub"/> by reference and applies the profile's <see cref="GameHubSettings"/>.
+    /// </summary>
+    public PokeTradeHubConfig BuildHubConfig(string profile, ProgramMode mode)
     {
-        var game = GetGameHubSettings(mode);
-        var cfg = new PokeTradeHubConfig { Mode = mode };
+        var game = GetGameHubSettings(profile, mode);
+        var cfg = new PokeTradeHubConfig { Mode = game.Mode ?? mode };
         SyncHubConfig(cfg, game);
         return cfg;
     }
@@ -91,7 +161,12 @@ public class ProgramConfig : BotList<PokeBotState>
     /// Refreshes scalar and shared references on an existing runtime <see cref="PokeTradeHubConfig"/>
     /// so PropertyGrid edits made before starting are reflected.
     /// </summary>
-    public void SyncHubConfig(PokeTradeHubConfig target) => SyncHubConfig(target, GetGameHubSettings(target.Mode));
+    public void SyncHubConfig(PokeTradeHubConfig target) => SyncHubConfig(target, target.Mode.ToString());
+
+    /// <summary>
+    /// Refreshes scalar and shared references on an existing runtime <see cref="PokeTradeHubConfig"/> for a named <paramref name="profile"/>.
+    /// </summary>
+    public void SyncHubConfig(PokeTradeHubConfig target, string profile) => SyncHubConfig(target, GetGameHubSettings(profile, target.Mode));
 
     private void SyncHubConfig(PokeTradeHubConfig target, GameHubSettings game)
     {

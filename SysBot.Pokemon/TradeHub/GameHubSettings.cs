@@ -9,12 +9,16 @@ namespace SysBot.Pokemon;
 /// </summary>
 public sealed class GameHubSettings
 {
+    private const string Profile = nameof(Profile);
     private const string Discord = nameof(Discord);
     private const string Channels = nameof(Channels);
     private const string Operation = nameof(Operation);
     private const string BotTrade = nameof(BotTrade);
 
     public override string ToString() => "Per-Game Hub Settings";
+
+    [Category(Profile), Description("Game mode this profile runs on."), ReadOnly(true)]
+    public ProgramMode? Mode { get; set; }
 
     [Category(Discord), Description("Discord bot login token for this game.")]
     public string Token { get; set; } = string.Empty;

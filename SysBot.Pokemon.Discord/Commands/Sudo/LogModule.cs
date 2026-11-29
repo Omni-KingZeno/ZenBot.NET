@@ -34,7 +34,7 @@ public class LogModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
             return;
         }
 
-        AddLogChannel(c, cid, cord.HubConfig.Mode.ToString());
+        AddLogChannel(c, cid, cord.Runner.ProfileName);
 
         // Add to discord global loggers (saves on program close)
         cord.Settings.LoggingChannels.AddIfNew([GetReference(Context.Channel)]);

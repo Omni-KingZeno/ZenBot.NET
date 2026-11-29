@@ -11,12 +11,14 @@ using static Discord.GatewayIntents;
 
 namespace SysBot.Pokemon.Discord;
 
-public sealed class SysCordContext(DiscordManager manager, PokeTradeHubConfig hubConfig, DiscordSocketClient client)
+public sealed class SysCordContext(DiscordManager manager, PokeTradeHubConfig hubConfig, DiscordSocketClient client, IPokeBotRunner runner)
 {
     public DiscordManager Manager { get; } = manager;
     public DiscordSettings Settings => Manager.Config;
     public PokeTradeHubConfig HubConfig { get; } = hubConfig;
     public DiscordSocketClient Client { get; } = client;
+    public IPokeBotRunner Runner { get; } = runner;
+    public RestApplication? App { get; internal set; }
     public List<ulong> Admins => Manager.Admins;
     public List<ulong> Developers => Manager.Developers;
 }
@@ -55,14 +57,34 @@ public static class SysCordSettings
 
 public sealed partial class SysCord<T> where T : PKM, new()
 {
-    public static PokeBotRunner<T> Runner { get; private set; } = null!;
-    public static RestApplication App { get; private set; } = null!;
+    private static PokeBotRunner<T> _fallbackRunner = null!;
+    private static RestApplication _fallbackApp = null!;
+    private static DiscordSocketClient _fallbackClient = new();
 
-    public static DiscordSocketClient _client = new();
+    public static PokeBotRunner<T> Runner
+    {
+        get => (SysCordSettings.Current?.Runner as PokeBotRunner<T>) ?? _fallbackRunner;
+        private set => _fallbackRunner = value;
+    }
+
+    public static RestApplication App
+    {
+        get => SysCordSettings.Current?.App ?? _fallbackApp;
+        private set => _fallbackApp = value;
+    }
+
+    public static DiscordSocketClient _client
+    {
+        get => SysCordSettings.Current?.Client ?? _fallbackClient;
+        set => _fallbackClient = value;
+    }
+
+    private readonly PokeBotRunner<T> InstanceRunner;
     private readonly DiscordSocketClient Client;
     private readonly DiscordManager Manager;
     private readonly SysCordContext CordContext;
     public readonly PokeTradeHub<T> Hub;
+    private string ProfileTag => InstanceRunner.ProfileName;
 
     // Keep the CommandService and DI container around for use with commands.
     // These two types require you install the Discord.Net.Commands package.
@@ -74,6 +96,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
 
     public SysCord(PokeBotRunner<T> runner)
     {
+        InstanceRunner = runner;
         Runner = runner;
         Hub = runner.Hub;
         Manager = new DiscordManager(Hub.Config.Discord);
@@ -90,7 +113,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
         });
         _client = Client;
 
-        CordContext = new SysCordContext(Manager, Hub.Config, Client);
+        CordContext = new SysCordContext(Manager, Hub.Config, Client, runner);
         SysCordSettings.Manager = Manager;
         SysCordSettings.HubConfig = Hub.Config;
 
@@ -161,7 +184,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
         Console.WriteLine($"{DateTime.Now,-19} {text}");
         Console.ResetColor();
 
-        LogUtil.LogText($"SysCord[{Hub.Config.Mode}]: {text}", Hub.Config.Mode.ToString());
+        LogUtil.LogText($"SysCord[{ProfileTag}]: {text}", ProfileTag);
 
         return Task.CompletedTask;
     }
@@ -182,7 +205,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
     public async Task MainAsync(string apiToken, CancellationToken token)
     {
         SysCordSettings.Current = CordContext;
-        LogUtil.CurrentGame = Hub.Config.Mode.ToString();
+        LogUtil.CurrentGame = ProfileTag;
 
         // Centralize the logic for commands into a separate method.
         await InitCommands().ConfigureAwait(false);
@@ -191,13 +214,15 @@ public sealed partial class SysCord<T> where T : PKM, new()
         await Client.LoginAsync(TokenType.Bot, apiToken).ConfigureAwait(false);
         await Client.StartAsync().ConfigureAwait(false);
 
-        App = await Client.GetApplicationInfoAsync().ConfigureAwait(false);
-        Manager.Owner = App.Owner.Id;
-        Manager.Admins.Add(App.Owner.Id);
+        var app = await Client.GetApplicationInfoAsync().ConfigureAwait(false);
+        CordContext.App = app;
+        App = app;
+        Manager.Owner = app.Owner.Id;
+        Manager.Admins.Add(app.Owner.Id);
 
-        if (App.Team != null)
+        if (app.Team != null)
         {
-            foreach (var Member in App.Team.TeamMembers)
+            foreach (var Member in app.Team.TeamMembers)
             {
                 if (Member.Role is TeamRole.Owner or TeamRole.Admin)
                     Manager.Admins.Add(Member.User.Id);
@@ -247,7 +272,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
     private async Task HandleMessageAsync(SocketMessage arg)
     {
         SysCordSettings.Current = CordContext;
-        LogUtil.CurrentGame = Hub.Config.Mode.ToString();
+        LogUtil.CurrentGame = ProfileTag;
 
         // Bail out if it's a System Message.
         if (arg is not SocketUserMessage msg)
@@ -262,7 +287,7 @@ public sealed partial class SysCord<T> where T : PKM, new()
         {
             if (!Manager.Admins.Contains(msg.Author.Id) && !Manager.Developers.Contains(msg.Author.Id) && !Hub.Config.Discord.GlobalSudoList.Contains(msg.Author.Id))
             {
-                LogUtil.LogInfo($"{msg.Author.Username} ({msg.Author.Id}), {(msg.Content == "" ? "Attachment:" : $"Message: {msg.Content}")}", $"DirectMessage[{Hub.Config.Mode}]");
+                LogUtil.LogInfo($"{msg.Author.Username} ({msg.Author.Id}), {(msg.Content == "" ? "Attachment:" : $"Message: {msg.Content}")}", $"DirectMessage[{ProfileTag}]");
                 if (msg.Attachments.Count > 0)
                 {
                     foreach (var channel in Hub.Config.Discord.LoggingChannels)
@@ -386,17 +411,17 @@ public sealed partial class SysCord<T> where T : PKM, new()
     private async Task LoadLoggingAndEcho()
     {
         SysCordSettings.Current = CordContext;
-        LogUtil.CurrentGame = Hub.Config.Mode.ToString();
+        LogUtil.CurrentGame = ProfileTag;
 
         if (MessageChannelsLoaded)
             return;
 
         // Restore Echoes
-        EchoModule.RestoreChannels(Client, Hub.Config.Discord, Hub.Config.Mode.ToString());
+        EchoModule.RestoreChannels(Client, Hub.Config.Discord, ProfileTag);
 
         // Restore Logging
-        LogModule.RestoreLogging(Client, Hub.Config.Discord, Hub.Config.Mode.ToString());
-        TradeStartModule<T>.RestoreTradeStarting(Client);
+        LogModule.RestoreLogging(Client, Hub.Config.Discord, ProfileTag);
+        TradeStartModule<T>.RestoreTradeStarting(Client, Hub, ProfileTag);
 
         // Don't let it load more than once in case of Discord hiccups.
         await Log(new LogMessage(LogSeverity.Info, "LoadLoggingAndEcho()", "Logging and Echo channels loaded!")).ConfigureAwait(false);

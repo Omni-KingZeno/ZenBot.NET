@@ -10,7 +10,7 @@ namespace SysBot.Pokemon.Discord;
 public static class QueueHelper<T> where T : PKM, new()
 {
     private const uint MaxTradeCode = 9999_9999;
-    private static readonly PokeTradeHub<T> Hub = SysCord<T>.Runner.Hub;
+    private static PokeTradeHub<T> Hub => SysCord<T>.Runner.Hub;
 
     public static async Task AddToQueueAsync(SocketCommandContext context, int code, string trainer, RequestSignificance sig, T trade, PokeRoutineType routine, PokeTradeType type, IUser trader)
     {

@@ -4,9 +4,9 @@ using SysBot.Base;
 namespace SysBot.Pokemon.WinForms;
 
 /// <summary>
-/// Forward logs to a TextBox with optional per-game filtering.
+/// Forward logs to a TextBox with optional per-profile filtering.
 /// </summary>
-public sealed class TextBoxForwarder(TextBoxBase Box, Func<string, ProgramMode?>? resolveMode = null) : ILogForwarder
+public sealed class TextBoxForwarder(TextBoxBase Box, Func<string, string?>? resolveTag = null) : ILogForwarder
 {
     private const int MaxBufferedEntries = 500;
 
@@ -14,15 +14,15 @@ public sealed class TextBoxForwarder(TextBoxBase Box, Func<string, ProgramMode?>
     /// Synchronize access to the buffer and TextBox. Only the GUI thread should be writing to the TextBox.
     /// </summary>
     private readonly Lock _logLock = new();
-    private readonly List<(ProgramMode? Mode, string Line)> _buffer = [];
-    private ProgramMode? _filterMode;
+    private readonly List<(string? Tag, string Line)> _buffer = [];
+    private string? _filterTag;
 
-    public void SetFilter(ProgramMode? mode)
+    public void SetFilter(string? tag)
     {
         string content;
         lock (_logLock)
         {
-            _filterMode = mode;
+            _filterTag = string.IsNullOrWhiteSpace(tag) ? null : tag;
             content = BuildFilteredText();
         }
 
@@ -34,18 +34,18 @@ public sealed class TextBoxForwarder(TextBoxBase Box, Func<string, ProgramMode?>
 
     public void Forward(string message, string identity)
     {
-        var mode = resolveMode?.Invoke(identity);
-        var prefix = mode is { } m ? $"[{m}] " : "- ";
+        var tag = resolveTag?.Invoke(identity);
+        var prefix = !string.IsNullOrWhiteSpace(tag) ? $"[{tag}] " : "- ";
         var line = $"[{DateTime.Now:HH:mm:ss}] {prefix}{identity}: {message}{Environment.NewLine}";
 
         bool shouldDisplay;
         lock (_logLock)
         {
-            _buffer.Add((mode, line));
+            _buffer.Add((tag, line));
             if (_buffer.Count > MaxBufferedEntries)
                 _buffer.RemoveRange(0, _buffer.Count / 4);
 
-            shouldDisplay = _filterMode is null || _filterMode == mode;
+            shouldDisplay = _filterTag is null || string.Equals(_filterTag, tag, StringComparison.OrdinalIgnoreCase);
         }
 
         if (!shouldDisplay)
@@ -64,7 +64,7 @@ public sealed class TextBoxForwarder(TextBoxBase Box, Func<string, ProgramMode?>
         for (int i = _buffer.Count - 1; i >= 0; i--)
         {
             var entry = _buffer[i];
-            if (_filterMode is not null && entry.Mode != _filterMode)
+            if (_filterTag is not null && !string.Equals(_filterTag, entry.Tag, StringComparison.OrdinalIgnoreCase))
                 continue;
             if (sb.Length + entry.Line.Length > max)
                 break;

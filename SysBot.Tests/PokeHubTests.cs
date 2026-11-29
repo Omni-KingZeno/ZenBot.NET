@@ -86,6 +86,52 @@ public class PokeHubTests
         builtLza.Discord.UserBlacklist.Should().BeSameAs(builtSv.Discord.UserBlacklist);
     }
 
+    [Fact]
+    public void TestMultipleProfilesSameGameMode()
+    {
+        var cfg = new ProgramConfig
+        {
+            Hub = { Mode = ProgramMode.SV },
+            Bots =
+            [
+                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "10.0.0.1", Port = 6000 }, Mode = ProgramMode.SV, Profile = "SV-Main", InitialRoutine = PokeRoutineType.FlexTrade },
+                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "10.0.0.2", Port = 6000 }, Mode = ProgramMode.SV, Profile = "SV-Main", InitialRoutine = PokeRoutineType.FlexTrade },
+                new PokeBotState { Connection = new SwitchConnectionConfig { IP = "10.0.0.3", Port = 6000 }, Mode = ProgramMode.SV, Profile = "SV-Alt", InitialRoutine = PokeRoutineType.FlexTrade },
+            ],
+        };
+
+        var mainHub = cfg.GetGameHubSettings("SV-Main", ProgramMode.SV);
+        mainHub.Token = "token-sv-main";
+        mainHub.HelloResponse = "Main {0}!";
+
+        var altHub = cfg.GetGameHubSettings("SV-Alt", ProgramMode.SV);
+        altHub.Token = "token-sv-alt";
+        altHub.HelloResponse = "Alt {0}!";
+        altHub.Distribution.DistributeWhileIdle = false;
+
+        var json = JsonSerializer.Serialize(cfg, ProgramConfigContext.Default.ProgramConfig);
+        var loaded = JsonSerializer.Deserialize(json, ProgramConfigContext.Default.ProgramConfig);
+
+        loaded.Should().NotBeNull();
+        loaded!.EnsurePrimaryHubSynced();
+        loaded.GetBotProfile(loaded.Bots[0]).Should().Be("SV-Main");
+        loaded.GetBotProfile(loaded.Bots[1]).Should().Be("SV-Main");
+        loaded.GetBotProfile(loaded.Bots[2]).Should().Be("SV-Alt");
+        loaded.GetProfileMode("SV-Main").Should().Be(ProgramMode.SV);
+        loaded.GetProfileMode("SV-Alt").Should().Be(ProgramMode.SV);
+
+        var builtMain = loaded.BuildHubConfig("SV-Main", ProgramMode.SV);
+        var builtAlt = loaded.BuildHubConfig("SV-Alt", ProgramMode.SV);
+
+        builtMain.Mode.Should().Be(ProgramMode.SV);
+        builtAlt.Mode.Should().Be(ProgramMode.SV);
+        builtMain.Discord.Token.Should().Be("token-sv-main");
+        builtAlt.Discord.Token.Should().Be("token-sv-alt");
+        builtMain.Discord.HelloResponse.Should().Be("Main {0}!");
+        builtAlt.Discord.HelloResponse.Should().Be("Alt {0}!");
+        builtMain.Discord.UserBlacklist.Should().BeSameAs(builtAlt.Discord.UserBlacklist);
+    }
+
     private static void Test<T>() where T : PKM, new()
     {
         var cfg = new PokeTradeHubConfig { Distribution = { DistributeWhileIdle = true } };

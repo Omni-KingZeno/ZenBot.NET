@@ -20,7 +20,12 @@ public abstract class PokeRoutineExecutor<T>(IConsoleBotManaged<IConsoleConnecti
         _ => null,
     };
 
-    public override string? LogGameTag => GameTag;
+    private string? _logGameTag;
+    public override string? LogGameTag
+    {
+        get => string.IsNullOrWhiteSpace(_logGameTag) ? GameTag : _logGameTag;
+        set => _logGameTag = value;
+    }
     protected static byte[] Require(byte[] data, int length)
     {
         if (data.Length < length)

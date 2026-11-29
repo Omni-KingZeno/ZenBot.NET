@@ -12,7 +12,7 @@ public abstract class RoutineExecutor<T>(IConsoleBotManaged<IConsoleConnection, 
 
     public string LastLogged { get; private set; } = "Not Started";
     public DateTime LastTime { get; private set; } = DateTime.Now;
-    public virtual string? LogGameTag => null;
+    public virtual string? LogGameTag { get; set; }
 
     public void ReportStatus() => LastTime = DateTime.Now;
 

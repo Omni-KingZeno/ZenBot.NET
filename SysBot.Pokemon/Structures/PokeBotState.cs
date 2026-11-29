@@ -13,6 +13,12 @@ public sealed class PokeBotState : BotState<PokeRoutineType, SwitchConnectionCon
     /// </summary>
     public ProgramMode? Mode { get; set; }
 
+    /// <summary>
+    /// Optional profile name grouping bots onto the same hub/Discord bot (e.g. "SV", "SV-2").
+    /// When null or empty, defaults to <see cref="Mode"/>'s name.
+    /// </summary>
+    public string? Profile { get; set; }
+
     /// <inheritdoc/>
     public override void IterateNextRoutine() => CurrentRoutineType = NextRoutineType;
     /// <inheritdoc/>

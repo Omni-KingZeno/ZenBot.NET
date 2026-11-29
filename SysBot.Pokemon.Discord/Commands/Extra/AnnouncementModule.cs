@@ -7,7 +7,7 @@ namespace SysBot.Pokemon.Discord;
 
 public partial class AnnouncementModule<T> : ModuleBase<SocketCommandContext> where T : PKM, new()
 {
-    private static readonly AnnouncementEmbedSettings Settings = SysCord<T>.Runner.Hub.Config.Discord.AnnouncementEmbedSettings;
+    private static AnnouncementEmbedSettings Settings => SysCord<T>.Runner.Hub.Config.Discord.AnnouncementEmbedSettings;
 
     [Command("Announcement")]
     [Alias("announce")]

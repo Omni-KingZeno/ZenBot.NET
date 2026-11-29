@@ -64,9 +64,11 @@ public partial class BotController : UserControl
     public void ReloadStatus()
     {
         var bot = GetBot().Bot;
-        var mode = State.Mode ?? Runner?.Mode;
-        var modePrefix = mode.HasValue ? $"[{mode.Value}] " : string.Empty;
-        L_Left.Text = $"{bot.Connection.Name}{Environment.NewLine}{modePrefix}{State.InitialRoutine}";
+        var profile = !string.IsNullOrWhiteSpace(State.Profile)
+            ? State.Profile
+            : State.Mode?.ToString() ?? Runner?.ProfileName;
+        var prefix = !string.IsNullOrWhiteSpace(profile) ? $"[{profile}] " : string.Empty;
+        L_Left.Text = $"{bot.Connection.Name}{Environment.NewLine}{prefix}{State.InitialRoutine}";
         var minDescLeft = Math.Max(150, L_Left.Right + 8);
         if (L_Description.Left != minDescLeft)
             L_Description.Left = minDescLeft;
