@@ -9,7 +9,7 @@ namespace SysBot.Pokemon.Discord;
 public sealed class DistributionEmbedNotifier<T>(
     IPokeTradeNotifier<T> inner,
     PokeTradeHub<T> hub,
-    Func<ulong, ISocketMessageChannel?>? channelLookup = null)
+    Func<ulong, Task<IMessageChannel?>>? channelLookup = null)
     : IPokeTradeNotifier<T> where T : PKM, new()
 {
     public Action<PokeRoutineExecutor<T>>? OnFinish { set => inner.OnFinish = value; }
@@ -52,32 +52,51 @@ public sealed class DistributionEmbedNotifier<T>(
 
     private async Task PostAsync(PokeRoutineExecutor<T> r, PokeTradeDetail<T> info)
     {
-        var pk = info.TradeData;
-        var code = typeof(T) == typeof(PB7)
-            ? string.Join(" ", info.PictoCodes)
-            : $"{info.Code:0000 0000}";
-        var ign = string.IsNullOrWhiteSpace(r?.InGameName) ? "Unknown" : r.InGameName;
-        var color = EmbedColorHelper.GetDiscordColor(pk.IsShiny ? EmbedColorHelper.ShinyMap[((Species)pk.Species, pk.Form)]
-            : (PersonalColor)pk.PersonalInfo.Color);
+        if (hub.Config.Distribution.DistributionEmbedChannels.List.Count == 0)
+            return;
 
-        var embed = new EmbedBuilder()
-            .WithTitle($"✳️ Active Distribution")
-            .WithColor(color)
-            .AddField("Trade Code", $"**{code}**", true)
-            .AddField("Bot IGN", ign, true)
-            .AddField("Details", $"```{ShowdownParsing.GetShowdownText(pk)}```")
-            .WithFooter("Searching now...")
-            .WithThumbnailUrl(TradeExtensions<T>.GetPokemonImageURL(pk, false, true, pk.IsEgg))
-            .Build();
+        Embed embed;
+        try
+        {
+            var pk = info.TradeData;
+            var code = typeof(T) == typeof(PB7)
+                ? string.Join(" ", info.PictoCodes)
+                : $"{info.Code:0000 0000}";
+            var ign = string.IsNullOrWhiteSpace(r?.InGameName) ? "Unknown" : r.InGameName;
+            var personalColor = pk.IsShiny && EmbedColorHelper.ShinyMap.TryGetValue(((Species)pk.Species, pk.Form), out var shinyColor)
+                ? shinyColor
+                : (PersonalColor)pk.PersonalInfo.Color;
+            var color = EmbedColorHelper.GetDiscordColor(personalColor);
+
+            embed = new EmbedBuilder()
+                .WithTitle($"✳️ Active Distribution")
+                .WithColor(color)
+                .AddField("Trade Code", $"**{code}**", true)
+                .AddField("Bot IGN", ign, true)
+                .AddField("Details", $"```{ShowdownParsing.GetShowdownText(pk)}```")
+                .WithFooter("Searching now...")
+                .WithThumbnailUrl(TradeExtensions<T>.GetPokemonImageURL(pk, false, true, pk.IsEgg))
+                .Build();
+        }
+        catch (Exception ex)
+        {
+            LogUtil.LogError($"Distribution embed build failed: {ex.Message}", nameof(DistributionEmbedNotifier<>));
+            return;
+        }
 
         foreach (var channel in hub.Config.Distribution.DistributionEmbedChannels)
         {
-            var resolved = channelLookup is not null
-                ? channelLookup(channel.ID) as ITextChannel
-                : DistributionEmbeds.GetChannel(channel.ID);
-            if (resolved is not { } ch) continue;
             try
             {
+                var ch = channelLookup is not null
+                    ? await channelLookup(channel.ID).ConfigureAwait(false)
+                    : DistributionEmbeds.GetChannel(channel.ID);
+                if (ch is null)
+                {
+                    LogUtil.LogError($"Distribution embed channel {channel.ID} could not be resolved by {hub.Config.Mode} Discord bot.", nameof(DistributionEmbedNotifier<>));
+                    continue;
+                }
+
                 var msg = await ch.SendMessageAsync(embed: embed).ConfigureAwait(false);
                 _messages.Add(msg);
             }

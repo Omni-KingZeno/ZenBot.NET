@@ -115,10 +115,11 @@ public sealed partial class SysCord<T> where T : PKM, new()
         // Setup your DI container.
         _services = ConfigureServices();
 
-        // Distribution embeds: resolve channels lazily (the client may reconnect) and wrap idle-distribution notifiers.
-        Func<ulong, ISocketMessageChannel?> channelLookup = id => Client.GetChannel(id) as ISocketMessageChannel;
-        DistributionEmbeds.ChannelLookup = channelLookup;
-        Hub.Queues.DistributionNotifierFactory = inner => new DistributionEmbedNotifier<T>(inner, Hub, channelLookup);
+        // Distribution embeds: resolve channels lazily (cache first, REST fallback) and wrap idle-distribution notifiers.
+        DistributionEmbeds.ChannelLookup = id => Client.GetChannel(id) as ISocketMessageChannel;
+        async Task<IMessageChannel?> ResolveChannelAsync(ulong id) =>
+            Client.GetChannel(id) as IMessageChannel ?? await Client.GetChannelAsync(id).ConfigureAwait(false) as IMessageChannel;
+        Hub.Queues.DistributionNotifierFactory = inner => new DistributionEmbedNotifier<T>(inner, Hub, ResolveChannelAsync);
     }
 
     // If any services require the client, or the CommandService, or something else you keep on hand,

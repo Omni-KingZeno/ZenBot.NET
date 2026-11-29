@@ -7,6 +7,7 @@ public partial class BotController : UserControl
 {
     public PokeBotState State { get; private set; } = new();
     private IPokeBotRunner? Runner;
+    private Action<IPokeBotRunner>? BeforeInitializeStart;
     public EventHandler? Remove;
 
     public BotController()
@@ -51,10 +52,11 @@ public partial class BotController : UserControl
         }
     }
 
-    public void Initialize(IPokeBotRunner runner, PokeBotState cfg)
+    public void Initialize(IPokeBotRunner runner, PokeBotState cfg, Action<IPokeBotRunner>? beforeInitializeStart = null)
     {
         Runner = runner;
         State = cfg;
+        BeforeInitializeStart = beforeInitializeStart;
         ReloadStatus();
         L_Description.Text = string.Empty;
     }
@@ -154,6 +156,7 @@ public partial class BotController : UserControl
         {
             case BotControlCommand.Idle: bot.Pause(); break;
             case BotControlCommand.Start:
+                BeforeInitializeStart?.Invoke(Runner);
                 Runner.InitializeStart();
                 bot.Start(); break;
             case BotControlCommand.Stop: bot.Stop(); break;
@@ -165,6 +168,7 @@ public partial class BotController : UserControl
                     if (prompt != DialogResult.Yes)
                         return;
 
+                    BeforeInitializeStart?.Invoke(Runner);
                     Runner.InitializeStart();
                     bot.Restart();
                     break;

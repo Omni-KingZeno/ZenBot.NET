@@ -634,7 +634,7 @@ public sealed partial class Main : Form
     private void AddBotControl(IPokeBotRunner runner, PokeBotState cfg)
     {
         var row = new BotController { Width = FLP_Bots.Width, Anchor = AnchorStyles.Left | AnchorStyles.Right };
-        row.Initialize(runner, cfg);
+        row.Initialize(runner, cfg, r => Config.SyncHubConfig(r.Config));
         FLP_Bots.Controls.Add(row);
         FLP_Bots.SetFlowBreak(row, true);
         row.AddClickHandler(() =>
