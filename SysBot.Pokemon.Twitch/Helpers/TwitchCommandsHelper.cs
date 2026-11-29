@@ -25,7 +25,7 @@ public static class TwitchCommandsHelper<T> where T : PKM, new()
         }
 
         var mode = TwitchBot<T>.Info.Hub.Config.Mode;
-        var hasEggs = TradeExtensions<T>.HasEggs(mode);
+        var hasEggs = mode.HasEggs();
         if (!mysteryEgg)
         {
             if (!ShowdownUtil.TryConvertSingleLine(showdownSet, out var set))

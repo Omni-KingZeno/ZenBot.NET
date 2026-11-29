@@ -1,10 +1,11 @@
 using System.ComponentModel;
+using System.Text.Json.Serialization;
 using PKHeX.Core;
 
 namespace SysBot.Pokemon;
 
 /// <summary>
-/// Per-profile hub settings (Discord bot identity/channels, queues, timings, item-trade species, and distribution toggles).
+/// Per-profile hub settings (Discord bot identity/channels, queues, timings, item-trade species, distribution toggles, and SWSH-specific modules).
 /// All other settings are inherited from the shared <see cref="ProgramConfig.Hub"/>.
 /// </summary>
 public sealed class ProfileHubSettings
@@ -14,6 +15,7 @@ public sealed class ProfileHubSettings
     private const string Channels = nameof(Channels);
     private const string Operation = nameof(Operation);
     private const string BotTrade = nameof(BotTrade);
+    private const string BotEncounter = nameof(BotEncounter);
 
     public override string ToString() => "Profile Hub Settings";
 
@@ -63,5 +65,39 @@ public sealed class ProfileHubSettings
     [Category(BotTrade), Description("Distribution trade toggles and settings for this profile.")]
     [TypeConverter(typeof(ExpandableObjectConverter))]
     public DistributionSettings Distribution { get; set; } = new();
+
+    [Category(BotTrade), Description("SWSH Seed Check settings for this profile.")]
+    [TypeConverter(typeof(ExpandableObjectConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SeedCheckSettings? SeedCheckSWSH { get; set; }
+
+    [Category(BotEncounter), Description("SWSH EncounterBot settings for this profile.")]
+    [TypeConverter(typeof(ExpandableObjectConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EncounterSettings? EncounterSWSH { get; set; }
+
+    [Category(BotEncounter), Description("SWSH RaidBot settings for this profile.")]
+    [TypeConverter(typeof(ExpandableObjectConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RaidSettings? RaidSWSH { get; set; }
+
+    [Category(BotEncounter), Description("Stop conditions for SWSH EncounterBot.")]
+    [TypeConverter(typeof(ExpandableObjectConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StopConditionSettings? StopConditions { get; set; }
+
+    /// <summary>
+    /// Ensures SWSH-only settings blocks are instantiated for SWSH profiles (migrating from legacy Hub values if provided).
+    /// </summary>
+    internal void EnsureModeSpecificDefaults(PokeTradeHubConfig? legacyHub = null)
+    {
+        if (Mode != GameMode.SWSH)
+            return;
+
+        SeedCheckSWSH ??= legacyHub?.SeedCheckSWSH ?? new SeedCheckSettings();
+        EncounterSWSH ??= legacyHub?.EncounterSWSH ?? new EncounterSettings();
+        RaidSWSH ??= legacyHub?.RaidSWSH ?? new RaidSettings();
+        StopConditions ??= legacyHub?.StopConditions ?? new StopConditionSettings();
+    }
 }
 

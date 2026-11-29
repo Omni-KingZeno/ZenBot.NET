@@ -52,7 +52,7 @@ public class TradeQueueManager<T> where T : PKM, new()
 
         T random = cfg.DistributionType switch
         {
-            DistributionType.MysteryEggs when TradeExtensions<T>.HasEggs(Hub.Config.Mode) => TradeExtensions<T>.GenerateMysteryEgg(cfg.MysteryShinyOdds),
+            DistributionType.MysteryEggs when Hub.Config.Mode.HasEggs() => TradeExtensions<T>.GenerateMysteryEgg(cfg.MysteryShinyOdds),
             DistributionType.MysteryMons or DistributionType.MysteryEggs => TradeExtensions<T>.GenerateMysteryMon(cfg.MysteryShinyOdds), // Fallback to MysteryMon if eggs aren't supported
             _ => Hub.Ledy.Pool.GetRandomPoke()
         };

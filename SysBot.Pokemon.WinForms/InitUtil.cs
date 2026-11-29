@@ -8,14 +8,13 @@ public static class InitUtil
     public static void InitializeStubs(GameMode mode)
     {
         var sav = GetFakeSaveFile(mode);
-        SetupItemTradeSpecies(sav);
+        UpdateSpeciesVersion(mode);
         SetUpSpriteCreator(sav);
     }
 
     public static void UpdateSpeciesVersion(GameMode mode)
     {
-        var sav = GetFakeSaveFile(mode);
-        SetupItemTradeSpecies(sav);
+        ValidSpeciesConverter.Version = mode.GetGameVersion();
     }
 
     private static SaveFile GetFakeSaveFile(GameMode mode) => mode switch
@@ -36,19 +35,6 @@ public static class InitUtil
         {
             var png = pk.Sprite();
             png.Save(fn);
-        };
-    }
-
-    private static void SetupItemTradeSpecies(SaveFile sav)
-    {
-        ValidSpeciesConverter.Version = sav switch
-        {
-            SAV7b    => GameVersion.GG,
-            SAV8SWSH => GameVersion.SWSH,
-            SAV8BS   => GameVersion.BDSP,
-            SAV8LA   => GameVersion.PLA,
-            SAV9SV   => GameVersion.SV,
-            _        => GameVersion.ZA,
         };
     }
 }

@@ -24,7 +24,7 @@ public class MysteryModule<T> : ModuleBase<SocketCommandContext> where T : PKM, 
     [RequireQueueRole(nameof(DiscordManager.RolesTrade))]
     public async Task MysteryEggTradeAsync([Summary("Trade Code")] int code)
     {
-        if (TradeExtensions<T>.HasEggs(Info.Hub.Config.Mode))
+        if (Info.Hub.Config.Mode.HasEggs())
         {
             var sig = Context.User.GetFavor();
             try

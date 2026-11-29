@@ -296,6 +296,4 @@ public class TradeExtensions<T> where T : PKM, new()
         }
         throw new InvalidOperationException($"Failed to generate valid Pokémon Egg after {maxAttempts} attempts");
     }
-
-    public static bool HasEggs(GameMode mode) => mode is not (GameMode.LGPE or GameMode.LA or GameMode.LZA);
 }

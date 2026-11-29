@@ -28,19 +28,13 @@ public class ItemTradeModule<T> : ModuleBase<SocketCommandContext> where T : PKM
     {
         var mode = Info.Hub.Config.Mode;
         var spec = Info.Hub.Config.Trade.ItemTradeSpecies;
-        if (mode is GameMode.LGPE or GameMode.LA)
+        if (!mode.HasHeldItems())
         {
             await ReplyAsync($"{Context.User.Mention}, Item Trades are not supported in {mode}.").ConfigureAwait(false);
             return;
         }
 
-        var defaultSpecies = mode switch
-        {
-            GameMode.SWSH => Species.Yamper,
-            GameMode.BDSP => Species.Pelipper,
-            GameMode.SV   => Species.Greavard,
-            _ => Species.Delibird,
-        };
+        var defaultSpecies = mode.DefaultItemTradeSpecies();
         var sav = AutoLegalityWrapper.GetTrainerInfo<T>();
         var personal = GameData.GetPersonal(sav.Version);
         var tradeSpec = spec is Species.None || !personal.IsSpeciesInGame((ushort)spec) ? defaultSpecies : spec;

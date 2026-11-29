@@ -71,6 +71,9 @@ public class ProgramConfig : BotList<PokeBotState>
         {
             if (!entry.Mode.HasValue && Enum.TryParse<GameMode>(key, ignoreCase: true, out var parsed))
                 entry.Mode = parsed;
+
+            if (entry.Mode == GameMode.SWSH)
+                entry.EnsureModeSpecificDefaults(key.Equals(nameof(GameMode.SWSH), StringComparison.OrdinalIgnoreCase) ? Hub : null);
         }
 
         var primaryKey = Hub.Mode.ToString();
@@ -93,11 +96,13 @@ public class ProgramConfig : BotList<PokeBotState>
                 ItemTradeSpecies = Hub.Trade.ItemTradeSpecies,
                 Distribution = Hub.Distribution,
             };
+            primary.EnsureModeSpecificDefaults(Hub);
             GameHubs[primaryKey] = primary;
         }
         else
         {
             primary.Mode ??= Hub.Mode;
+            primary.EnsureModeSpecificDefaults(Hub);
             // Keep legacy Hub fields mirrored for backwards compatibility with ConsoleApp/single-game configs.
             Hub.Discord.Token = primary.Token;
             Hub.Discord.BotGameStatus = primary.BotGameStatus;
@@ -112,6 +117,13 @@ public class ProgramConfig : BotList<PokeBotState>
             Hub.Timings = primary.Timings;
             Hub.Trade.ItemTradeSpecies = primary.ItemTradeSpecies;
             Hub.Distribution = primary.Distribution;
+            if (primary.Mode == GameMode.SWSH)
+            {
+                Hub.SeedCheckSWSH = primary.SeedCheckSWSH!;
+                Hub.EncounterSWSH = primary.EncounterSWSH!;
+                Hub.RaidSWSH = primary.RaidSWSH!;
+                Hub.StopConditions = primary.StopConditions!;
+            }
         }
     }
 
@@ -131,11 +143,13 @@ public class ProgramConfig : BotList<PokeBotState>
         {
             if (!existing.Mode.HasValue)
                 existing.Mode = mode ?? GetProfileMode(key);
+            existing.EnsureModeSpecificDefaults(key.Equals(nameof(GameMode.SWSH), StringComparison.OrdinalIgnoreCase) ? Hub : null);
             return existing;
         }
 
         var resolvedMode = mode ?? (Enum.TryParse<GameMode>(key, ignoreCase: true, out var parsed) ? parsed : Hub.Mode);
         var created = new ProfileHubSettings { Mode = resolvedMode };
+        created.EnsureModeSpecificDefaults(key.Equals(nameof(GameMode.SWSH), StringComparison.OrdinalIgnoreCase) ? Hub : null);
         GameHubs[key] = created;
         return created;
     }
@@ -170,20 +184,20 @@ public class ProgramConfig : BotList<PokeBotState>
         target.MaxArchiveFiles = Hub.MaxArchiveFiles;
         target.SkipConsoleBotCreation = Hub.SkipConsoleBotCreation;
 
-        // Shared by reference so runtime edits/commands apply to all games.
+        // Shared by reference so runtime edits/commands apply to all profiles.
         target.Legality = Hub.Legality;
         target.Folder = Hub.Folder;
         target.TradeAbuse = Hub.TradeAbuse;
-        target.SeedCheckSWSH = Hub.SeedCheckSWSH;
-        target.EncounterSWSH = Hub.EncounterSWSH;
-        target.RaidSWSH = Hub.RaidSWSH;
-        target.StopConditions = Hub.StopConditions;
         target.Twitch = Hub.Twitch;
         target.YouTube = Hub.YouTube;
         target.Stream = Hub.Stream;
         target.Favoritism = Hub.Favoritism;
 
-        // Per-game queues, timings, distribution toggles/settings, and game-specific ItemTradeSpecies.
+        // Per-profile SWSH modules (when applicable), queues, timings, distribution toggles/settings, and ItemTradeSpecies.
+        target.SeedCheckSWSH = game.SeedCheckSWSH ?? Hub.SeedCheckSWSH;
+        target.EncounterSWSH = game.EncounterSWSH ?? Hub.EncounterSWSH;
+        target.RaidSWSH = game.RaidSWSH ?? Hub.RaidSWSH;
+        target.StopConditions = game.StopConditions ?? Hub.StopConditions;
         target.Queues = game.Queues;
         target.Timings = game.Timings;
         target.Distribution = game.Distribution;

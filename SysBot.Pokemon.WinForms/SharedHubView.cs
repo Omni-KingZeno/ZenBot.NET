@@ -13,7 +13,6 @@ internal sealed class SharedHubView(PokeTradeHubConfig hub)
     private const string Operation = nameof(Operation);
     private const string Debug = nameof(Debug);
     private const string BotTrade = nameof(BotTrade);
-    private const string BotEncounter = nameof(BotEncounter);
     private const string Integration = nameof(Integration);
 
     private readonly SharedTradeView _trade = new(hub.Trade);
@@ -75,23 +74,7 @@ internal sealed class SharedHubView(PokeTradeHubConfig hub)
 
     [Category(BotTrade)]
     [TypeConverter(typeof(ExpandableObjectConverter))]
-    public SeedCheckSettings SeedCheckSWSH => hub.SeedCheckSWSH;
-
-    [Category(BotTrade)]
-    [TypeConverter(typeof(ExpandableObjectConverter))]
     public TradeAbuseSettings TradeAbuse => hub.TradeAbuse;
-
-    [Category(BotEncounter)]
-    [TypeConverter(typeof(ExpandableObjectConverter))]
-    public EncounterSettings EncounterSWSH => hub.EncounterSWSH;
-
-    [Category(BotEncounter)]
-    [TypeConverter(typeof(ExpandableObjectConverter))]
-    public RaidSettings RaidSWSH => hub.RaidSWSH;
-
-    [Category(BotEncounter), Description("Stop conditions for EncounterBot.")]
-    [TypeConverter(typeof(ExpandableObjectConverter))]
-    public StopConditionSettings StopConditions => hub.StopConditions;
 
     [Category(Integration), Description("Shared Discord settings (Token, Status, HelloResponse, ModuleBlacklist, TradeEmbedSettings, and channels are configured per profile).")]
     [TypeConverter(typeof(ExpandableObjectConverter))]

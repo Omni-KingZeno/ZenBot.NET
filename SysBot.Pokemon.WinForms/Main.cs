@@ -27,6 +27,7 @@ public sealed partial class Main : Form
     private bool UpdatingProfileSelector;
     private string LastSelectedProfile = string.Empty;
     private readonly ContextMenuStrip HubTabMenu = new();
+    private readonly ContextMenuStrip HubGridMenu = new();
     private string? ContextMenuProfile;
     private bool IsAnyRunning => Runners.Values.Any(r => r.IsRunning);
 
@@ -324,6 +325,7 @@ public sealed partial class Main : Form
 
         ControlsLoaded = true;
         InitializeHubTabContextMenu();
+        InitializeHubGridContextMenu();
         LastSelectedProfile = Config.Hub.Mode.ToString();
         PopulateProfileSelector(LastSelectedProfile);
         RefreshProfileTabs();
@@ -582,7 +584,7 @@ public sealed partial class Main : Form
         }
 
         var mode = Config.GetProfileMode(profile);
-        PG_Hub.SelectedObject = Config.GetProfileSettings(profile, mode);
+        PG_Hub.SelectedObject = new ProfileHubView(Config.GetProfileSettings(profile, mode), mode);
         InitUtil.UpdateSpeciesVersion(mode);
     }
 
@@ -770,6 +772,167 @@ public sealed partial class Main : Form
         PopulateProfileSelector(LastSelectedProfile);
         UpdateTitle();
         RefreshProfileTabs();
+    }
+
+    private void InitializeHubGridContextMenu()
+    {
+        PG_Hub.ContextMenuStrip = HubGridMenu;
+        HubGridMenu.Opening += (_, e) =>
+        {
+            HubGridMenu.Items.Clear();
+
+            if (TC_Hub.SelectedTab?.Tag is not string sourceProfile
+                || PG_Hub.SelectedObject is not ProfileHubView profileView
+                || PG_Hub.SelectedGridItem is not { } item)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            var sourceSettings = profileView.Settings;
+
+            if (!TryResolveCopySelection(item, out var label, out var paths, out var skippedProtected))
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            var targets = GetDisplayedProfiles()
+                .Where(p => !p.Equals(sourceProfile, StringComparison.OrdinalIgnoreCase))
+                .Where(p =>
+                {
+                    var targetMode = Config.GetProfileMode(p);
+                    return paths.Any(path => ProfileHubVisibility.IsPathVisible(path, targetMode));
+                })
+                .ToArray();
+
+            var menuText = item.GridItemType == GridItemType.Category
+                ? (skippedProtected ? $"Copy '{label}' settings (excludes Token/Mode) to" : $"Copy '{label}' settings to")
+                : $"Copy '{label}' to";
+
+            if (targets.Length == 0)
+            {
+                var emptyItem = new ToolStripMenuItem($"{menuText} (No compatible profiles)") { Enabled = false };
+                HubGridMenu.Items.Add(emptyItem);
+                return;
+            }
+
+            var copyMenu = new ToolStripMenuItem(menuText);
+            foreach (var targetProfile in targets)
+            {
+                var target = targetProfile;
+                var targetItem = new ToolStripMenuItem(target);
+                targetItem.Click += (_, _) => CopyHubSettingsToProfiles(sourceProfile, sourceSettings, label, paths, [target]);
+                copyMenu.DropDownItems.Add(targetItem);
+            }
+
+            if (targets.Length > 1)
+            {
+                copyMenu.DropDownItems.Add(new ToolStripSeparator());
+                var allItem = new ToolStripMenuItem($"All Other Profiles ({targets.Length})");
+                allItem.Click += (_, _) => CopyHubSettingsToProfiles(sourceProfile, sourceSettings, label, paths, targets);
+                copyMenu.DropDownItems.Add(allItem);
+            }
+
+            HubGridMenu.Items.Add(copyMenu);
+        };
+    }
+
+    private static bool TryResolveCopySelection(
+        GridItem item,
+        out string label,
+        out List<string[]> paths,
+        out bool skippedProtected)
+    {
+        paths = [];
+        skippedProtected = false;
+        label = item.Label ?? string.Empty;
+
+        if (item.GridItemType == GridItemType.Category)
+        {
+            foreach (GridItem child in item.GridItems)
+            {
+                if (child.GridItemType != GridItemType.Property)
+                    continue;
+                if (!TryBuildPropertyPath(child, out var path))
+                    continue;
+
+                if (ProfileSettingsCopier.IsCopyablePropertyPath(path))
+                    paths.Add(path);
+                else
+                    skippedProtected = true;
+            }
+            return paths.Count > 0;
+        }
+
+        if (item.GridItemType == GridItemType.Property && TryBuildPropertyPath(item, out var singlePath))
+        {
+            if (!ProfileSettingsCopier.IsCopyablePropertyPath(singlePath))
+                return false;
+
+            label = singlePath[^1];
+            paths.Add(singlePath);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryBuildPropertyPath(GridItem item, out string[] path)
+    {
+        var segments = new List<string>();
+        for (var cur = item; cur is not null && cur.GridItemType != GridItemType.Root; cur = cur.Parent)
+        {
+            if (cur.GridItemType != GridItemType.Property)
+                continue;
+
+            var name = cur.PropertyDescriptor?.Name;
+            if (string.IsNullOrWhiteSpace(name) || name.StartsWith('['))
+                continue;
+
+            segments.Add(name);
+        }
+
+        segments.Reverse();
+        path = [.. segments];
+        return path.Length > 0;
+    }
+
+    private void CopyHubSettingsToProfiles(
+        string sourceProfile,
+        ProfileHubSettings sourceSettings,
+        string label,
+        IReadOnlyList<string[]> paths,
+        IReadOnlyList<string> targetProfiles)
+    {
+        var updatedTargets = new List<string>();
+        foreach (var targetProfile in targetProfiles)
+        {
+            var targetMode = Config.GetProfileMode(targetProfile);
+            var compatiblePaths = paths.Where(p => ProfileHubVisibility.IsPathVisible(p, targetMode)).ToList();
+            if (compatiblePaths.Count == 0)
+                continue;
+
+            var targetSettings = Config.GetProfileSettings(targetProfile, targetMode);
+            if (ProfileSettingsCopier.CopyPropertyPaths(sourceSettings, targetSettings, compatiblePaths) == 0)
+                continue;
+
+            if (Runners.TryGetValue(targetProfile, out var targetRunner))
+                Config.SyncHubConfig(targetRunner.Config, targetProfile);
+
+            updatedTargets.Add(targetProfile);
+        }
+
+        if (updatedTargets.Count == 0)
+        {
+            WinFormsUtil.Alert($"No settings were copied for '{label}'.");
+            return;
+        }
+
+        var summary = updatedTargets.Count == 1
+            ? $"Copied '{label}' from {sourceProfile} to {updatedTargets[0]}."
+            : $"Copied '{label}' from {sourceProfile} to {updatedTargets.Count} profiles ({string.Join(", ", updatedTargets)}).";
+        WinFormsUtil.Alert(summary);
     }
 
     private ProgramConfig GetCurrentConfiguration()

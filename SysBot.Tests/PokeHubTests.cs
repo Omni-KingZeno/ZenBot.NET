@@ -144,6 +144,140 @@ public class PokeHubTests
         originalTradeRef.TradeWaitTime.Should().Be(42);
     }
 
+    [Fact]
+    public void TestProfileSettingsCopier()
+    {
+        var source = new ProfileHubSettings
+        {
+            Mode = GameMode.SV,
+            Token = "secret-source-token",
+            HelloResponse = "Welcome {0}!",
+        };
+        source.TradeEmbedSettings.MoveTypesEmojiCodes.FireEmojiCode = "<:fire:111>";
+        source.TradeEmbedSettings.MoveTypesEmojiCodes.WaterEmojiCode = "<:water:222>";
+        source.TradeEmbedSettings.EmbedDisplayedInfo = [DisplayedInfo.SpeciesFormHeldItem, DisplayedInfo.Shiny];
+        source.ChannelWhitelist.AllowIfEmpty = false;
+        source.ChannelWhitelist.AddIfNew([new RemoteControlAccess { ID = 999, Name = "trades" }]);
+
+        var target = new ProfileHubSettings
+        {
+            Mode = GameMode.LZA,
+            Token = "secret-target-token",
+            HelloResponse = "Old {0}",
+        };
+        var originalWhitelistRef = target.ChannelWhitelist;
+        var originalEmojiRef = target.TradeEmbedSettings.MoveTypesEmojiCodes;
+
+        // Protected properties (Mode, Token) must never be copied.
+        ProfileSettingsCopier.CopyPropertyPath(source, target, [nameof(ProfileHubSettings.Mode)]).Should().BeFalse();
+        ProfileSettingsCopier.CopyPropertyPath(source, target, [nameof(ProfileHubSettings.Token)]).Should().BeFalse();
+        target.Mode.Should().Be(GameMode.LZA);
+        target.Token.Should().Be("secret-target-token");
+
+        // Nested block copy updates in place and deep-clones without sharing mutable state.
+        ProfileSettingsCopier.CopyPropertyPath(source, target, [nameof(ProfileHubSettings.TradeEmbedSettings), nameof(TradeEmbedSettings.MoveTypesEmojiCodes)]).Should().BeTrue();
+        target.TradeEmbedSettings.MoveTypesEmojiCodes.Should().BeSameAs(originalEmojiRef);
+        target.TradeEmbedSettings.MoveTypesEmojiCodes.FireEmojiCode.Should().Be("<:fire:111>");
+        target.TradeEmbedSettings.MoveTypesEmojiCodes.WaterEmojiCode.Should().Be("<:water:222>");
+        source.TradeEmbedSettings.MoveTypesEmojiCodes.FireEmojiCode = "<:changed:999>";
+        target.TradeEmbedSettings.MoveTypesEmojiCodes.FireEmojiCode.Should().Be("<:fire:111>");
+
+        // Array copy deep-clones without sharing array reference.
+        ProfileSettingsCopier.CopyPropertyPath(source, target, [nameof(ProfileHubSettings.TradeEmbedSettings), nameof(TradeEmbedSettings.EmbedDisplayedInfo)]).Should().BeTrue();
+        target.TradeEmbedSettings.EmbedDisplayedInfo.Should().Equal(DisplayedInfo.SpeciesFormHeldItem, DisplayedInfo.Shiny);
+        target.TradeEmbedSettings.EmbedDisplayedInfo.Should().NotBeSameAs(source.TradeEmbedSettings.EmbedDisplayedInfo);
+
+        // RemoteControlAccessList updates in place while cloning entries.
+        ProfileSettingsCopier.CopyPropertyPath(source, target, [nameof(ProfileHubSettings.ChannelWhitelist)]).Should().BeTrue();
+        target.ChannelWhitelist.Should().BeSameAs(originalWhitelistRef);
+        target.ChannelWhitelist.AllowIfEmpty.Should().BeFalse();
+        target.ChannelWhitelist.Contains(999).Should().BeTrue();
+        source.ChannelWhitelist.Clear();
+        target.ChannelWhitelist.Contains(999).Should().BeTrue();
+
+        // Single leaf property copy works too.
+        ProfileSettingsCopier.CopyPropertyPath(source, target, [nameof(ProfileHubSettings.HelloResponse)]).Should().BeTrue();
+        target.HelloResponse.Should().Be("Welcome {0}!");
+    }
+
+    [Fact]
+    public void TestProfileHubVisibility()
+    {
+        // LGPE-only / non-LGPE distribution settings
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Distribution), nameof(DistributionSettings.LGPETradeCode)], GameMode.LGPE).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Distribution), nameof(DistributionSettings.LGPETradeCode)], GameMode.SV).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Distribution), nameof(DistributionSettings.TradeCode)], GameMode.LGPE).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Distribution), nameof(DistributionSettings.TradeCode)], GameMode.LZA).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Distribution), nameof(DistributionSettings.LedySpecies)], GameMode.LGPE).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Distribution), nameof(DistributionSettings.LedySpecies)], GameMode.SV).Should().BeTrue();
+
+        // SWSH-only profile modules
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.SeedCheckSWSH)], GameMode.SWSH).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.SeedCheckSWSH)], GameMode.SV).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.EncounterSWSH)], GameMode.SWSH).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.EncounterSWSH)], GameMode.LZA).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.RaidSWSH)], GameMode.SWSH).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.RaidSWSH)], GameMode.BDSP).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.StopConditions)], GameMode.SWSH).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.StopConditions)], GameMode.SV).Should().BeFalse();
+
+        // SWSH profile instantiates SWSH modules; non-SWSH profiles keep them null (omitted from JSON).
+        var cfg = new ProgramConfig { Hub = { Mode = GameMode.SV } };
+        cfg.Hub.SeedCheckSWSH.ShowAllZ3Results = true;
+        var svSettings = cfg.GetProfileSettings("SV", GameMode.SV);
+        svSettings.SeedCheckSWSH.Should().BeNull();
+        svSettings.EncounterSWSH.Should().BeNull();
+        svSettings.RaidSWSH.Should().BeNull();
+        svSettings.StopConditions.Should().BeNull();
+
+        var swshSettings = cfg.GetProfileSettings("SWSH", GameMode.SWSH);
+        swshSettings.SeedCheckSWSH.Should().NotBeNull();
+        swshSettings.SeedCheckSWSH!.ShowAllZ3Results.Should().BeTrue();
+        swshSettings.EncounterSWSH.Should().NotBeNull();
+        swshSettings.RaidSWSH.Should().NotBeNull();
+        swshSettings.StopConditions.Should().NotBeNull();
+
+        // BDSP-only settings
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Distribution), nameof(DistributionSettings.RemainInUnionRoomBDSP)], GameMode.BDSP).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Distribution), nameof(DistributionSettings.RemainInUnionRoomBDSP)], GameMode.SV).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Timings), nameof(TimingSettings.ExtraTimeJoinUnionRoom)], GameMode.BDSP).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Timings), nameof(TimingSettings.ExtraTimeJoinUnionRoom)], GameMode.LZA).Should().BeFalse();
+
+        // SV vs LZA embed & timing settings
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.TradeEmbedSettings), nameof(TradeEmbedSettings.TeraTypesEmojiCodes)], GameMode.SV).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.TradeEmbedSettings), nameof(TradeEmbedSettings.TeraTypesEmojiCodes)], GameMode.LZA).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.TradeEmbedSettings), nameof(TradeEmbedSettings.PlusMoveEmojiCode)], GameMode.LZA).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.TradeEmbedSettings), nameof(TradeEmbedSettings.PlusMoveEmojiCode)], GameMode.SV).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Timings), nameof(TimingSettings.ExtraTimeLoadPortal)], GameMode.SV).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Timings), nameof(TimingSettings.ExtraTimeLoadPortal)], GameMode.LZA).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Timings), nameof(TimingSettings.ExtraTimeOpenLinkPlayMenu)], GameMode.LZA).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Timings), nameof(TimingSettings.ExtraTimeOpenLinkPlayMenu)], GameMode.SV).Should().BeFalse();
+
+        // SWSH-only raid/seed-check settings
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Timings), nameof(TimingSettings.ExtraTimeLoadRaid)], GameMode.SWSH).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Timings), nameof(TimingSettings.ExtraTimeLoadRaid)], GameMode.SV).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Queues), nameof(QueueSettings.YieldMultCountSeedCheck)], GameMode.SWSH).Should().BeTrue();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.Queues), nameof(QueueSettings.YieldMultCountSeedCheck)], GameMode.SV).Should().BeFalse();
+
+        // ItemTradeSpecies hidden on LGPE & LA
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.ItemTradeSpecies)], GameMode.LGPE).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.ItemTradeSpecies)], GameMode.LA).Should().BeFalse();
+        ProfileHubVisibility.IsPathVisible([nameof(ProfileHubSettings.ItemTradeSpecies)], GameMode.SV).Should().BeTrue();
+
+        // Every GameMode has a defined GameCapabilities entry with consistent flags.
+        foreach (var mode in Enum.GetValues<GameMode>())
+        {
+            var caps = mode.GetCapabilities();
+            caps.PKHeXVersion.Should().NotBe(GameVersion.Invalid);
+            if (caps.HasHeldItems)
+                caps.DefaultItemTradeSpecies.Should().NotBe(Species.None);
+        }
+        GameMode.SV.HasEggs().Should().BeTrue();
+        GameMode.LZA.HasEggs().Should().BeFalse();
+        GameMode.LZA.HasHeldItems().Should().BeTrue();
+        GameMode.LA.HasHeldItems().Should().BeFalse();
+    }
+
     private static void Test<T>() where T : PKM, new()
     {
         var cfg = new PokeTradeHubConfig { Distribution = { DistributeWhileIdle = true } };
