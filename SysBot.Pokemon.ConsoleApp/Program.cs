@@ -50,25 +50,43 @@ public static class Program
 
 public static class BotContainer
 {
-    private static IPokeBotRunner? Environment;
-    private static bool IsRunning => Environment != null;
+    private static readonly Dictionary<string, IPokeBotRunner> Runners = new(StringComparer.OrdinalIgnoreCase);
+    private static bool IsRunning;
     private static bool IsStopping;
 
     public static void RunBots(ProgramConfig prog)
     {
-        IPokeBotRunner env = GetRunner(prog);
+        prog.EnsurePrimaryHubSynced();
+        LogUtil.AddForwarder(ConsoleForwarder.Instance);
+
         foreach (var bot in prog.Bots)
         {
+            var mode = bot.Mode ?? prog.Hub.Mode;
+            var profile = prog.GetBotProfile(bot);
+            bot.Mode = mode;
+            bot.Profile = profile;
             bot.Initialize();
-            if (!AddBot(env, bot, prog.Hub.Mode))
+
+            var runner = GetOrCreateRunner(prog, profile, mode);
+            if (!AddBot(runner, bot, mode))
                 Console.WriteLine($"Failed to add bot: {bot}");
         }
 
-        LogUtil.Forwarders.Add(ConsoleForwarder.Instance);
-        env.StartAll();
-        Console.WriteLine($"Started all bots (Count: {prog.Bots.Length}).");
+        foreach (var (profile, settings) in prog.GameHubs)
+        {
+            if (!string.IsNullOrWhiteSpace(settings.Token))
+                _ = GetOrCreateRunner(prog, profile, prog.GetProfileMode(profile));
+        }
 
-        Environment = env;
+        if (Runners.Count == 0)
+            _ = GetOrCreateRunner(prog, prog.Hub.Mode.ToString(), prog.Hub.Mode);
+
+        foreach (var runner in Runners.Values)
+            runner.StartAll();
+
+        Console.WriteLine($"Started all bots (Count: {prog.Bots.Length}, Profiles: {string.Join(", ", Runners.Keys)}).");
+
+        IsRunning = true;
         WaitForExit();
     }
 
@@ -102,18 +120,33 @@ public static class BotContainer
     {
         IsStopping = true;
         Console.WriteLine(message);
-        Environment?.StopAll();
-        Environment = null;
+        foreach (var runner in Runners.Values)
+            runner.StopAll();
+        Runners.Clear();
+        IsRunning = false;
     }
 
-    private static IPokeBotRunner GetRunner(ProgramConfig prog) => prog.Hub.Mode switch
+    private static IPokeBotRunner GetOrCreateRunner(ProgramConfig prog, string profile, GameMode mode)
     {
-        GameMode.LGPE => new PokeBotRunnerImpl<PB7>(prog.Hub, new BotFactory7LGPE()),
-        GameMode.SWSH => new PokeBotRunnerImpl<PK8>(prog.Hub, new BotFactory8SWSH()),
-        GameMode.BDSP => new PokeBotRunnerImpl<PB8>(prog.Hub, new BotFactory8BS()),
-        GameMode.LA   => new PokeBotRunnerImpl<PA8>(prog.Hub, new BotFactory8LA()),
-        GameMode.SV   => new PokeBotRunnerImpl<PK9>(prog.Hub, new BotFactory9SV()),
-        GameMode.LZA  => new PokeBotRunnerImpl<PA9>(prog.Hub, new BotFactory9LZA()),
+        var key = string.IsNullOrWhiteSpace(profile) ? mode.ToString() : profile.Trim();
+        if (Runners.TryGetValue(key, out var existing))
+            return existing;
+
+        var hub = prog.BuildHubConfig(key, mode);
+        var runner = CreateRunner(hub);
+        runner.ProfileName = key;
+        Runners[key] = runner;
+        return runner;
+    }
+
+    private static IPokeBotRunner CreateRunner(PokeTradeHubConfig hub) => hub.Mode switch
+    {
+        GameMode.LGPE => new PokeBotRunnerImpl<PB7>(hub, new BotFactory7LGPE()),
+        GameMode.SWSH => new PokeBotRunnerImpl<PK8>(hub, new BotFactory8SWSH()),
+        GameMode.BDSP => new PokeBotRunnerImpl<PB8>(hub, new BotFactory8BS()),
+        GameMode.LA   => new PokeBotRunnerImpl<PA8>(hub, new BotFactory8LA()),
+        GameMode.SV   => new PokeBotRunnerImpl<PK9>(hub, new BotFactory9SV()),
+        GameMode.LZA  => new PokeBotRunnerImpl<PA9>(hub, new BotFactory9LZA()),
         _ => throw new IndexOutOfRangeException("Unsupported mode."),
     };
 

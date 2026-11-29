@@ -14,14 +14,28 @@ public class EchoModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
         public readonly Action<string> Action = Action;
     }
 
-    private static readonly Dictionary<ulong, EchoChannel> Channels = [];
+    private static readonly Lock ChannelsLock = new();
+    private static readonly Dictionary<string, Dictionary<ulong, EchoChannel>> ProfileChannels = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string NormalizeKey(string? profileTag) => string.IsNullOrWhiteSpace(profileTag) ? string.Empty : profileTag;
+
+    private static Dictionary<ulong, EchoChannel> GetChannelsUnlocked(string? profileTag)
+    {
+        var key = NormalizeKey(profileTag);
+        if (!ProfileChannels.TryGetValue(key, out var map))
+        {
+            map = [];
+            ProfileChannels[key] = map;
+        }
+        return map;
+    }
 
     public static void RestoreChannels(DiscordSocketClient discord, DiscordSettings cfg, string? profileTag = null)
     {
         foreach (var ch in cfg.EchoChannels)
         {
-            if (!Channels.ContainsKey(ch.ID) && discord.GetChannel(ch.ID) is ISocketMessageChannel c)
-                AddEchoChannel(c, ch.ID);
+            if (discord.GetChannel(ch.ID) is ISocketMessageChannel c)
+                TryAddEchoChannel(c, ch.ID, profileTag);
         }
 
         if (cfg.EchoChannels.List.Count > 0)
@@ -38,33 +52,39 @@ public class EchoModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
     {
         var c = Context.Channel;
         var cid = c.Id;
-        if (Channels.TryGetValue(cid, out _))
+        if (!TryAddEchoChannel(c, cid, cord.Runner.ProfileName))
         {
             await ReplyAsync("Already notifying here.").ConfigureAwait(false);
             return;
         }
-
-        AddEchoChannel(c, cid);
 
         // Add to discord global loggers (saves on program close)
         cord.Settings.EchoChannels.AddIfNew([GetReference(Context.Channel)]);
         await ReplyAsync("Added Echo output to this channel!").ConfigureAwait(false);
     }
 
-    private static void AddEchoChannel(ISocketMessageChannel c, ulong cid)
+    private static bool TryAddEchoChannel(ISocketMessageChannel c, ulong cid, string? profileTag = null)
     {
-        void Echo(string msg) => c.SendMessageAsync(msg);
+        Action<string> action = msg => c.SendMessageAsync(msg);
+        lock (ChannelsLock)
+        {
+            var channels = GetChannelsUnlocked(profileTag);
+            if (channels.ContainsKey(cid))
+                return false;
 
-        Action<string> l = Echo;
-        EchoUtil.Forwarders.Add(l);
-        var entry = new EchoChannel(cid, c.Name, l);
-        Channels.Add(cid, entry);
+            var entry = new EchoChannel(cid, c.Name, action);
+            channels.Add(cid, entry);
+        }
+
+        EchoUtil.AddForwarder(action);
+        return true;
     }
 
     public static bool IsEchoChannel(ISocketMessageChannel c)
     {
         var cid = c.Id;
-        return Channels.TryGetValue(cid, out _);
+        lock (ChannelsLock)
+            return ProfileChannels.Values.Any(map => map.ContainsKey(cid));
     }
 
     [Command("echoInfo")]
@@ -72,7 +92,11 @@ public class EchoModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
     [RequireSudo]
     public async Task DumpEchoInfoAsync()
     {
-        foreach (var c in Channels)
+        KeyValuePair<ulong, EchoChannel>[] entries;
+        lock (ChannelsLock)
+            entries = [.. GetChannelsUnlocked(cord.Runner.ProfileName)];
+
+        foreach (var c in entries)
             await ReplyAsync($"{c.Key} - {c.Value}").ConfigureAwait(false);
     }
 
@@ -82,13 +106,17 @@ public class EchoModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
     public async Task ClearEchosAsync()
     {
         var id = Context.Channel.Id;
-        if (!Channels.TryGetValue(id, out var echo))
+        EchoChannel? echo;
+        lock (ChannelsLock)
+            GetChannelsUnlocked(cord.Runner.ProfileName).Remove(id, out echo);
+
+        if (echo is null)
         {
             await ReplyAsync("Not echoing in this channel.").ConfigureAwait(false);
             return;
         }
-        EchoUtil.Forwarders.Remove(echo.Action);
-        Channels.Remove(Context.Channel.Id);
+
+        EchoUtil.RemoveForwarder(echo.Action);
         cord.Settings.EchoChannels.RemoveAll(z => z.ID == id);
         await ReplyAsync($"Echoes cleared from channel: {Context.Channel.Name}").ConfigureAwait(false);
     }
@@ -98,14 +126,20 @@ public class EchoModule(SysCordContext cord) : ModuleBase<SocketCommandContext>
     [RequireSudo]
     public async Task ClearEchosAllAsync()
     {
-        var ownedIds = cord.Settings.EchoChannels.List.Select(z => z.ID).ToHashSet();
-        foreach (var id in ownedIds)
+        EchoChannel[] removed;
+        lock (ChannelsLock)
         {
-            if (!Channels.Remove(id, out var entry))
-                continue;
-            await ReplyAsync($"Echoing cleared from {entry.ChannelName} ({entry.ChannelID}!").ConfigureAwait(false);
-            EchoUtil.Forwarders.Remove(entry.Action);
+            var channels = GetChannelsUnlocked(cord.Runner.ProfileName);
+            removed = [.. channels.Values];
+            channels.Clear();
         }
+
+        foreach (var entry in removed)
+        {
+            await ReplyAsync($"Echoing cleared from {entry.ChannelName} ({entry.ChannelID})!").ConfigureAwait(false);
+            EchoUtil.RemoveForwarder(entry.Action);
+        }
+
         cord.Settings.EchoChannels.Clear();
         await ReplyAsync("Echoes cleared from all channels!").ConfigureAwait(false);
     }

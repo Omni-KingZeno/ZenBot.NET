@@ -74,12 +74,21 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
         if (RunOnce)
             return;
 
-        AutoLegalityWrapper.EnsureInitialized(Hub.Config.Legality);
+        var previousProfile = LogUtil.CurrentProfile;
+        LogUtil.CurrentProfile = ProfileName;
+        try
+        {
+            AutoLegalityWrapper.EnsureInitialized(Hub.Config.Legality);
 
-        AddIntegrations();
-        AddTradeBotMonitors();
+            AddIntegrations();
+            AddTradeBotMonitors();
 
-        base.InitializeStart();
+            base.InitializeStart();
+        }
+        finally
+        {
+            LogUtil.CurrentProfile = previousProfile;
+        }
     }
 
     public override void StopAll()

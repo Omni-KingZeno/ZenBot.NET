@@ -320,7 +320,7 @@ public sealed partial class Main : Form
     private void LoadControls()
     {
         LogForwarder = new TextBoxForwarder(RTB_Logs, ResolveProfileTag);
-        LogUtil.Forwarders.Add(LogForwarder);
+        LogUtil.AddForwarder(LogForwarder);
 
         ControlsLoaded = true;
         InitializeHubTabContextMenu();
@@ -436,6 +436,11 @@ public sealed partial class Main : Form
         {
             if (runner.IsRunning || runner.RunOnce)
                 profiles.TryAdd(profile, runner.Mode);
+        }
+        foreach (var (profile, settings) in Config.GameHubs)
+        {
+            if (!Enum.TryParse<GameMode>(profile, ignoreCase: true, out GameMode _) || !string.IsNullOrWhiteSpace(settings.Token))
+                profiles.TryAdd(profile, Config.GetProfileMode(profile));
         }
         foreach (var profile in CreatedProfiles)
             profiles.TryAdd(profile, Config.GetProfileMode(profile));
@@ -625,11 +630,16 @@ public sealed partial class Main : Form
                 return;
 
             ContextMenuProfile = profile;
-            var isRunning = Runners.TryGetValue(profile, out var runner) && runner.IsRunning;
-            renameItem.Enabled = !isRunning;
-            renameItem.Text = isRunning ? $"Rename '{profile}' (Stop bots first)" : $"Rename '{profile}'...";
-            removeItem.Enabled = !isRunning;
-            removeItem.Text = isRunning ? $"Remove '{profile}' (Stop bots first)" : $"Remove '{profile}'";
+            var hasRunner = Runners.TryGetValue(profile, out var runner);
+            var isRunning = hasRunner && runner!.IsRunning;
+            var servicesStarted = hasRunner && runner!.RunOnce;
+            var canEdit = !isRunning && !servicesStarted;
+            var blockedReason = isRunning ? "Stop bots first" : "Restart app to edit";
+
+            renameItem.Enabled = canEdit;
+            renameItem.Text = canEdit ? $"Rename '{profile}'..." : $"Rename '{profile}' ({blockedReason})";
+            removeItem.Enabled = canEdit;
+            removeItem.Text = canEdit ? $"Remove '{profile}'" : $"Remove '{profile}' ({blockedReason})";
             HubTabMenu.Show(TC_Hub, e.Location);
         };
     }
@@ -639,9 +649,12 @@ public sealed partial class Main : Form
         if (Enum.TryParse<GameMode>(oldProfile, ignoreCase: true, out GameMode _))
             return;
 
-        if (Runners.TryGetValue(oldProfile, out var existingRunner) && existingRunner.IsRunning)
+        if (Runners.TryGetValue(oldProfile, out var existingRunner) && (existingRunner.IsRunning || existingRunner.RunOnce))
         {
-            WinFormsUtil.Alert($"Stop all bots on profile '{oldProfile}' before renaming it.");
+            var reason = existingRunner.IsRunning
+                ? $"Stop all bots on profile '{oldProfile}' before renaming it."
+                : $"Services for profile '{oldProfile}' have already started in this session. Restart the app before renaming it.";
+            WinFormsUtil.Alert(reason);
             return;
         }
 
@@ -676,6 +689,8 @@ public sealed partial class Main : Form
             row.ReloadStatus();
         }
 
+        LogForwarder?.RenameTag(oldProfile, newProfile);
+
         if (LastSelectedProfile.Equals(oldProfile, StringComparison.OrdinalIgnoreCase))
             LastSelectedProfile = newProfile;
 
@@ -699,9 +714,12 @@ public sealed partial class Main : Form
         if (Enum.TryParse<GameMode>(profile, ignoreCase: true, out GameMode _))
             return;
 
-        if (Runners.TryGetValue(profile, out var existingRunner) && existingRunner.IsRunning)
+        if (Runners.TryGetValue(profile, out var existingRunner) && (existingRunner.IsRunning || existingRunner.RunOnce))
         {
-            WinFormsUtil.Alert($"Stop all bots on profile '{profile}' before removing it.");
+            var reason = existingRunner.IsRunning
+                ? $"Stop all bots on profile '{profile}' before removing it."
+                : $"Services for profile '{profile}' have already started in this session. Restart the app before removing it.";
+            WinFormsUtil.Alert(reason);
             return;
         }
 

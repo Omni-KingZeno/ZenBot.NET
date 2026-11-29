@@ -12,9 +12,10 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
     private class TradeStartAction(ulong ChannelId, Action<PokeRoutineExecutorBase, PokeTradeDetail<T>> messager, string channel)
         : ChannelAction<PokeRoutineExecutorBase, PokeTradeDetail<T>>(ChannelId, messager, channel);
 
+    private static readonly Lock HubChannelsLock = new();
     private static readonly Dictionary<PokeTradeHub<T>, Dictionary<ulong, TradeStartAction>> HubChannels = [];
 
-    private static Dictionary<ulong, TradeStartAction> GetChannels(PokeTradeHub<T> hub)
+    private static Dictionary<ulong, TradeStartAction> GetChannelsUnlocked(PokeTradeHub<T> hub)
     {
         if (!HubChannels.TryGetValue(hub, out var map))
         {
@@ -26,7 +27,8 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
 
     private static void Remove(PokeTradeHub<T> hub, TradeStartAction entry)
     {
-        GetChannels(hub).Remove(entry.ChannelID);
+        lock (HubChannelsLock)
+            GetChannelsUnlocked(hub).Remove(entry.ChannelID);
         hub.Queues.Forwarders.Remove(entry.Action);
     }
 
@@ -34,11 +36,10 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
     {
         var targetHub = hub ?? SysCord<T>.Runner.Hub;
         var cfg = targetHub.Config.Discord;
-        var channels = GetChannels(targetHub);
         foreach (var ch in cfg.TradeStartingChannels)
         {
-            if (!channels.ContainsKey(ch.ID) && discord.GetChannel(ch.ID) is ISocketMessageChannel c)
-                AddLogChannel(c, ch.ID, discord, targetHub);
+            if (discord.GetChannel(ch.ID) is ISocketMessageChannel c)
+                TryAddLogChannel(c, ch.ID, discord, targetHub);
         }
 
         if (cfg.TradeStartingChannels.List.Count > 0)
@@ -50,7 +51,9 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
 
     public static bool IsStartChannel(ulong cid)
     {
-        return GetChannels(SysCord<T>.Runner.Hub).ContainsKey(cid);
+        var hub = SysCord<T>.Runner.Hub;
+        lock (HubChannelsLock)
+            return GetChannelsUnlocked(hub).ContainsKey(cid);
     }
 
     [Command("startHere")]
@@ -59,23 +62,20 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
     public async Task AddLogAsync()
     {
         var hub = SysCord<T>.Runner.Hub;
-        var channels = GetChannels(hub);
         var c = Context.Channel;
         var cid = c.Id;
-        if (channels.TryGetValue(cid, out _))
+        if (!TryAddLogChannel(c, cid, Context.Client, hub))
         {
             await ReplyAsync("Already logging here.").ConfigureAwait(false);
             return;
         }
-
-        AddLogChannel(c, cid, Context.Client, hub);
 
         // Add to discord global loggers (saves on program close)
         hub.Config.Discord.TradeStartingChannels.AddIfNew([GetReference(Context.Channel)]);
         await ReplyAsync("Added Start Notification output to this channel!").ConfigureAwait(false);
     }
 
-    private static void AddLogChannel(ISocketMessageChannel c, ulong cid, DiscordSocketClient client, PokeTradeHub<T> hub)
+    private static bool TryAddLogChannel(ISocketMessageChannel c, ulong cid, DiscordSocketClient client, PokeTradeHub<T> hub)
     {
         void Logger(PokeRoutineExecutorBase bot, PokeTradeDetail<T> detail)
         {
@@ -88,11 +88,20 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
         }
 
         Action<PokeRoutineExecutorBase, PokeTradeDetail<T>> l = Logger;
-        hub.Queues.Forwarders.Add(l);
         static string GetMessage(PokeRoutineExecutorBase bot, PokeTradeDetail<T> detail) => $"> [{DateTime.Now:hh:mm:ss}] - {bot.Connection.Label} is now trading (ID {detail.Id}) {detail.Trainer.TrainerName}";
 
-        var entry = new TradeStartAction(cid, l, c.Name);
-        GetChannels(hub).Add(cid, entry);
+        lock (HubChannelsLock)
+        {
+            var channels = GetChannelsUnlocked(hub);
+            if (channels.ContainsKey(cid))
+                return false;
+
+            var entry = new TradeStartAction(cid, l, c.Name);
+            channels.Add(cid, entry);
+        }
+
+        hub.Queues.Forwarders.Add(l);
+        return true;
     }
 
     private static async Task SendStartEmbedAsync(DiscordSocketClient client, PokeTradeHub<T> hub, ISocketMessageChannel c, PokeTradeDetail<T> detail)
@@ -128,10 +137,12 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
             _                        => $"**Sending:** {Strings.Species}{(Strings.HasForm ? $"-{Strings.Form}" : "")}"
         };
 
-        var color = detail.TradeData.Species == 0 ? Color.Purple
-            : EmbedColorHelper.GetDiscordColor(detail.TradeData.IsShiny
-            ? EmbedColorHelper.ShinyMap[((Species)detail.TradeData.Species, detail.TradeData.Form)]
-            : (PersonalColor)detail.TradeData.PersonalInfo.Color);
+        var color = detail.TradeData.Species == 0
+            ? Color.Purple
+            : EmbedColorHelper.GetDiscordColor(
+                detail.TradeData.IsShiny && EmbedColorHelper.ShinyMap.TryGetValue(((Species)detail.TradeData.Species, detail.TradeData.Form), out var shinyColor)
+                    ? shinyColor
+                    : (PersonalColor)detail.TradeData.PersonalInfo.Color);
 
         var twitchIcon = "https://raw.githubusercontent.com/Omni-KingZeno/Pokemon-Sprites/refs/heads/main/Bot/Twitch.png";
         var discordIcon = "https://raw.githubusercontent.com/Omni-KingZeno/Pokemon-Sprites/refs/heads/main/Bot/Discord.png";
@@ -157,7 +168,12 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
     [RequireSudo]
     public async Task DumpLogInfoAsync()
     {
-        foreach (var c in GetChannels(SysCord<T>.Runner.Hub))
+        var hub = SysCord<T>.Runner.Hub;
+        KeyValuePair<ulong, TradeStartAction>[] entries;
+        lock (HubChannelsLock)
+            entries = [.. GetChannelsUnlocked(hub)];
+
+        foreach (var c in entries)
             await ReplyAsync($"{c.Key} - {c.Value}").ConfigureAwait(false);
     }
 
@@ -168,7 +184,10 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
     {
         var hub = SysCord<T>.Runner.Hub;
         var cfg = hub.Config.Discord;
-        if (GetChannels(hub).TryGetValue(Context.Channel.Id, out var entry))
+        TradeStartAction? entry;
+        lock (HubChannelsLock)
+            GetChannelsUnlocked(hub).TryGetValue(Context.Channel.Id, out entry);
+        if (entry is not null)
             Remove(hub, entry);
         cfg.TradeStartingChannels.RemoveAll(z => z.ID == Context.Channel.Id);
         await ReplyAsync($"Start Notifications cleared from channel: {Context.Channel.Name}").ConfigureAwait(false);
@@ -180,14 +199,18 @@ public class TradeStartModule<T> : ModuleBase<SocketCommandContext> where T : PK
     public async Task ClearLogsAllAsync()
     {
         var hub = SysCord<T>.Runner.Hub;
-        var channels = GetChannels(hub);
-        foreach (var l in channels)
+        TradeStartAction[] removed;
+        lock (HubChannelsLock)
         {
-            var entry = l.Value;
-            await ReplyAsync($"Logging cleared from {entry.ChannelName} ({entry.ChannelID}!").ConfigureAwait(false);
+            var channels = GetChannelsUnlocked(hub);
+            removed = [.. channels.Values];
+            channels.Clear();
+        }
+        foreach (var entry in removed)
+        {
+            await ReplyAsync($"Logging cleared from {entry.ChannelName} ({entry.ChannelID})!").ConfigureAwait(false);
             hub.Queues.Forwarders.Remove(entry.Action);
         }
-        channels.Clear();
         hub.Config.Discord.TradeStartingChannels.Clear();
         await ReplyAsync("Start Notifications cleared from all channels!").ConfigureAwait(false);
     }

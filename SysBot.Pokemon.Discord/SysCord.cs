@@ -340,7 +340,9 @@ public sealed partial class SysCord<T> where T : PKM, new()
             await msg.Channel.SendMessageAsync("You are not permitted to use this command.").ConfigureAwait(false);
             return true;
         }
-        if (App.Team != null ? !mgr.CanUseCommandChannel(msg.Channel.Id) && !Manager.Admins.Contains(msg.Author.Id) & !Manager.Developers.Contains(msg.Author.Id) : !mgr.CanUseCommandChannel(msg.Channel.Id) && msg.Author.Id != mgr.Owner && !mgr.CanUseSudo(context.User.Id))
+        if (CordContext.App?.Team != null
+            ? !mgr.CanUseCommandChannel(msg.Channel.Id) && !Manager.Admins.Contains(msg.Author.Id) && !Manager.Developers.Contains(msg.Author.Id)
+            : !mgr.CanUseCommandChannel(msg.Channel.Id) && msg.Author.Id != mgr.Owner && !mgr.CanUseSudo(context.User.Id))
         {
             if (Hub.Config.Discord.ReplyCannotUseCommandInChannel)
                 await msg.Channel.SendMessageAsync("You can't use that command here.").ConfigureAwait(false);

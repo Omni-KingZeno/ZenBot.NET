@@ -32,6 +32,33 @@ public sealed class TextBoxForwarder(TextBoxBase Box, Func<string, string?>? res
             ReplaceLog(content);
     }
 
+    public void RenameTag(string oldTag, string newTag)
+    {
+        string? refreshed = null;
+        lock (_logLock)
+        {
+            for (int i = 0; i < _buffer.Count; i++)
+            {
+                if (string.Equals(_buffer[i].Tag, oldTag, StringComparison.OrdinalIgnoreCase))
+                    _buffer[i] = (newTag, _buffer[i].Line);
+            }
+
+            if (string.Equals(_filterTag, oldTag, StringComparison.OrdinalIgnoreCase))
+            {
+                _filterTag = newTag;
+                refreshed = BuildFilteredText();
+            }
+        }
+
+        if (refreshed is null)
+            return;
+
+        if (Box.InvokeRequired)
+            Box.BeginInvoke((MethodInvoker)(() => ReplaceLog(refreshed)));
+        else
+            ReplaceLog(refreshed);
+    }
+
     public void Forward(string message, string identity)
     {
         var tag = resolveTag?.Invoke(identity);

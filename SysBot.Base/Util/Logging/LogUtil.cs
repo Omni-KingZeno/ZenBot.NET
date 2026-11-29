@@ -105,6 +105,19 @@ public static class LogUtil
 
     // hook in here if you want to forward the message elsewhere???
     public static readonly List<ILogForwarder> Forwarders = [];
+    private static readonly Lock ForwardersLock = new();
+
+    public static void AddForwarder(ILogForwarder forwarder)
+    {
+        lock (ForwardersLock)
+            Forwarders.Add(forwarder);
+    }
+
+    public static bool RemoveForwarder(ILogForwarder forwarder)
+    {
+        lock (ForwardersLock)
+            return Forwarders.Remove(forwarder);
+    }
 
     public static DateTime LastLogged { get; private set; } = DateTime.Now;
 
@@ -122,7 +135,11 @@ public static class LogUtil
 
     private static void Log(string message, [CallerMemberName] string identity = "")
     {
-        foreach (var fwd in Forwarders)
+        ILogForwarder[] snapshot;
+        lock (ForwardersLock)
+            snapshot = [.. Forwarders];
+
+        foreach (var fwd in snapshot)
         {
             try
             {

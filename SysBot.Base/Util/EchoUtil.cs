@@ -3,10 +3,27 @@ namespace SysBot.Base;
 public static class EchoUtil
 {
     public static readonly List<Action<string>> Forwarders = [];
+    private static readonly Lock ForwardersLock = new();
+
+    public static void AddForwarder(Action<string> forwarder)
+    {
+        lock (ForwardersLock)
+            Forwarders.Add(forwarder);
+    }
+
+    public static bool RemoveForwarder(Action<string> forwarder)
+    {
+        lock (ForwardersLock)
+            return Forwarders.Remove(forwarder);
+    }
 
     public static void Echo(string message)
     {
-        foreach (var fwd in Forwarders)
+        Action<string>[] snapshot;
+        lock (ForwardersLock)
+            snapshot = [.. Forwarders];
+
+        foreach (var fwd in snapshot)
         {
             try
             {

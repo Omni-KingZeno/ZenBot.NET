@@ -3,8 +3,8 @@ using System.ComponentModel;
 namespace SysBot.Pokemon.WinForms;
 
 /// <summary>
-/// PropertyGrid projection of <see cref="PokeTradeHubConfig"/> that displays only settings shared across all games.
-/// Per-game settings (Discord token/channels, Queues, Timings, Distribution, ItemTradeSpecies) are edited under each game.
+/// PropertyGrid projection of <see cref="PokeTradeHubConfig"/> that displays only settings shared across all profiles.
+/// Per-profile settings (Discord token/channels, Queues, Timings, Distribution, ItemTradeSpecies) are edited under each profile tab.
 /// </summary>
 internal sealed class SharedHubView(PokeTradeHubConfig hub)
 {
@@ -69,7 +69,7 @@ internal sealed class SharedHubView(PokeTradeHubConfig hub)
     [TypeConverter(typeof(ExpandableObjectConverter))]
     public FolderSettings Folder => hub.Folder;
 
-    [Category(BotTrade), Description("Shared trade bot settings (ItemTradeSpecies is configured per game).")]
+    [Category(BotTrade), Description("Shared trade bot settings (ItemTradeSpecies is configured per profile).")]
     [TypeConverter(typeof(ExpandableObjectConverter))]
     public SharedTradeView Trade => _trade;
 
@@ -93,7 +93,7 @@ internal sealed class SharedHubView(PokeTradeHubConfig hub)
     [TypeConverter(typeof(ExpandableObjectConverter))]
     public StopConditionSettings StopConditions => hub.StopConditions;
 
-    [Category(Integration), Description("Shared Discord settings (Token, Status, HelloResponse, ModuleBlacklist, TradeEmbedSettings, and channels are configured per game).")]
+    [Category(Integration), Description("Shared Discord settings (Token, Status, HelloResponse, ModuleBlacklist, TradeEmbedSettings, and channels are configured per profile).")]
     [TypeConverter(typeof(ExpandableObjectConverter))]
     public SharedDiscordView Discord => _discord;
 
