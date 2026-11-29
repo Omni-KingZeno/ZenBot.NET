@@ -40,7 +40,6 @@ namespace SysBot.Pokemon.WinForms
             NUD_Port = new TextBox();
             CB_Protocol = new ComboBox();
             CB_Game = new ComboBox();
-            CB_Profile = new ComboBox();
             CB_Routine = new ComboBox();
             FLP_Line = new FlowLayoutPanel();
             Tab_Hub = new TabPage();
@@ -110,7 +109,6 @@ namespace SysBot.Pokemon.WinForms
             FLP_BotCreator.Controls.Add(NUD_Port);
             FLP_BotCreator.Controls.Add(CB_Protocol);
             FLP_BotCreator.Controls.Add(CB_Game);
-            FLP_BotCreator.Controls.Add(CB_Profile);
             FLP_BotCreator.Controls.Add(CB_Routine);
             FLP_Bots.SetFlowBreak(FLP_BotCreator, true);
             FLP_BotCreator.Location = new Point(0, 0);
@@ -168,25 +166,15 @@ namespace SysBot.Pokemon.WinForms
             CB_Game.Location = new Point(351, 4);
             CB_Game.Margin = new Padding(0, 4, 4, 4);
             CB_Game.Name = "CB_Game";
-            CB_Game.Size = new Size(72, 23);
+            CB_Game.Size = new Size(104, 23);
             CB_Game.TabIndex = 11;
             CB_Game.SelectedIndexChanged += CB_Game_SelectedIndexChanged;
-            // 
-            // CB_Profile
-            // 
-            CB_Profile.DropDownStyle = ComboBoxStyle.DropDown;
-            CB_Profile.FormattingEnabled = true;
-            CB_Profile.Location = new Point(427, 4);
-            CB_Profile.Margin = new Padding(0, 4, 4, 4);
-            CB_Profile.Name = "CB_Profile";
-            CB_Profile.Size = new Size(96, 23);
-            CB_Profile.TabIndex = 12;
             // 
             // CB_Routine
             // 
             CB_Routine.DropDownStyle = ComboBoxStyle.DropDownList;
             CB_Routine.FormattingEnabled = true;
-            CB_Routine.Location = new Point(527, 4);
+            CB_Routine.Location = new Point(459, 4);
             CB_Routine.Margin = new Padding(0, 4, 4, 4);
             CB_Routine.Name = "CB_Routine";
             CB_Routine.Size = new Size(117, 23);
@@ -334,7 +322,7 @@ namespace SysBot.Pokemon.WinForms
             Controls.Add(TC_Main);
             Icon = Resources.icon;
             Margin = new Padding(4, 3, 4, 3);
-            MinimumSize = new Size(660, 287);
+            MinimumSize = new Size(600, 287);
             Name = "Main";
             StartPosition = FormStartPosition.CenterScreen;
             Text = "SysBot: Pokémon";
@@ -362,7 +350,6 @@ namespace SysBot.Pokemon.WinForms
         private DrawableButton B_RebootStop;
         private TextBox TB_IP;
         private ComboBox CB_Game;
-        private ComboBox CB_Profile;
         private ComboBox CB_Routine;
         private TextBox NUD_Port;
         private DrawableButton B_New;

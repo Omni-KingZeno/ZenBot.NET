@@ -35,20 +35,22 @@ public sealed class VerticalTabControl : TabControl
         }
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    public int HitTestTab(Point location)
     {
-        base.OnMouseMove(e);
-        var hovered = -1;
         for (int i = 0; i < TabCount; i++)
         {
             var rect = GetTabRect(i);
             rect = new Rectangle(0, rect.Top, ItemSize.Height, rect.Height);
-            if (rect.Contains(e.Location))
-            {
-                hovered = i;
-                break;
-            }
+            if (rect.Contains(location))
+                return i;
         }
+        return -1;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var hovered = HitTestTab(e.Location);
 
         if (hovered != _hoverIndex)
         {

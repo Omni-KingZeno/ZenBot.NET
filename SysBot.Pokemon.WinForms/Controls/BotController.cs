@@ -6,8 +6,9 @@ namespace SysBot.Pokemon.WinForms;
 public partial class BotController : UserControl
 {
     public PokeBotState State { get; private set; } = new();
-    private IPokeBotRunner? Runner;
+    public IPokeBotRunner? Runner { get; private set; }
     private Action<IPokeBotRunner>? BeforeInitializeStart;
+    public EventHandler? ChangeProfile;
     public EventHandler? Remove;
 
     public BotController()
@@ -23,6 +24,10 @@ public partial class BotController : UserControl
 
             RCMenu.Items.Add(item);
         }
+
+        var changeProfile = new ToolStripMenuItem("Change Profile...");
+        changeProfile.Click += (_, __) => ChangeProfile?.Invoke(this, EventArgs.Empty);
+        RCMenu.Items.Add(changeProfile);
 
         var remove = new ToolStripMenuItem("Remove");
         remove.Click += (_, __) => TryRemove();

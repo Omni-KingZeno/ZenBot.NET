@@ -9,15 +9,25 @@ namespace SysBot.Pokemon.WinForms;
 
 public sealed partial class Main : Form
 {
+    private sealed record ProfileOption(string Display, string Profile, GameMode Mode, bool IsNewAction = false)
+    {
+        public override string ToString() => Display;
+    }
+
     private readonly List<PokeBotState> Bots = [];
     private readonly Dictionary<string, IPokeBotRunner> Runners = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> BotProfileLookup = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<PokeRoutineExecutorBase, string> ActiveBotProfiles = new();
+    private readonly HashSet<string> CreatedProfiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly ProgramConfig Config = Program.Config;
     private readonly SharedHubView SharedHub;
     private readonly string BaseTitle;
     private TextBoxForwarder? LogForwarder;
     private bool ControlsLoaded;
+    private bool UpdatingProfileSelector;
+    private string LastSelectedProfile = string.Empty;
+    private readonly ContextMenuStrip HubTabMenu = new();
+    private string? ContextMenuProfile;
     private bool IsAnyRunning => Runners.Values.Any(r => r.IsRunning);
 
     public Main()
@@ -309,19 +319,14 @@ public sealed partial class Main : Form
 
     private void LoadControls()
     {
-        var modes = Enum.GetValues<GameMode>();
-        var gameList = modes.Select(z => new ComboItem(z.ToString(), (int)z)).ToArray();
-        CB_Game.DisplayMember = nameof(ComboItem.Text);
-        CB_Game.ValueMember = nameof(ComboItem.Value);
-        CB_Game.DataSource = gameList;
-        CB_Game.SelectedValue = (int)Config.Hub.Mode;
-
         LogForwarder = new TextBoxForwarder(RTB_Logs, ResolveProfileTag);
         LogUtil.Forwarders.Add(LogForwarder);
 
         ControlsLoaded = true;
+        InitializeHubTabContextMenu();
+        LastSelectedProfile = Config.Hub.Mode.ToString();
+        PopulateProfileSelector(LastSelectedProfile);
         RefreshProfileTabs();
-        RefreshProfileOptions(Config.Hub.Mode);
         RefreshRoutineOptions(Config.Hub.Mode);
 
         var protocols = Enum.GetValues<SwitchProtocol>();
@@ -332,34 +337,94 @@ public sealed partial class Main : Form
         CB_Protocol.SelectedIndex = (int)SwitchProtocol.WiFi; // default option
     }
 
-    private void RefreshProfileOptions(GameMode mode, string? preferredProfile = null)
+    private IEnumerable<string> GetAllKnownProfiles()
+    {
+        var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in Enum.GetValues<GameMode>())
+            all.Add(m.ToString());
+        foreach (var b in Bots)
+            all.Add(Config.GetBotProfile(b));
+        foreach (var k in Runners.Keys)
+            all.Add(k);
+        foreach (var k in Config.GameHubs.Keys)
+            all.Add(k);
+        foreach (var k in CreatedProfiles)
+            all.Add(k);
+        return all;
+    }
+
+    private string[] GetProfilesForMode(GameMode mode)
     {
         var defaultName = mode.ToString();
         var profiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { defaultName };
-        foreach (var bot in Bots)
+        foreach (var name in GetAllKnownProfiles())
         {
-            if (GetBotMode(bot) == mode)
-                profiles.Add(Config.GetBotProfile(bot));
-        }
-        foreach (var (name, runner) in Runners)
-        {
-            if (runner.Mode == mode)
-                profiles.Add(name);
-        }
-        foreach (var (name, _) in Config.GameHubs)
-        {
-            if (Config.GetProfileMode(name) == mode)
+            if (ResolveKnownProfileMode(name) == mode)
                 profiles.Add(name);
         }
 
-        var ordered = profiles
-            .OrderByDescending(p => p.Equals(defaultName, StringComparison.OrdinalIgnoreCase))
-            .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        return
+        [
+            .. profiles
+                .OrderByDescending(p => p.Equals(defaultName, StringComparison.OrdinalIgnoreCase))
+                .ThenBy(p => p, StringComparer.OrdinalIgnoreCase),
+        ];
+    }
 
-        CB_Profile.Items.Clear();
-        CB_Profile.Items.AddRange(ordered);
-        CB_Profile.Text = !string.IsNullOrWhiteSpace(preferredProfile) ? preferredProfile : defaultName;
+    private GameMode? ResolveKnownProfileMode(string profile)
+    {
+        if (Runners.TryGetValue(profile, out var runner))
+            return runner.Mode;
+        if (Config.GameHubs.Keys.Any(k => k.Equals(profile, StringComparison.OrdinalIgnoreCase)))
+            return Config.GetProfileMode(profile);
+        if (Enum.TryParse<GameMode>(profile, ignoreCase: true, out var parsed))
+            return parsed;
+        return null;
+    }
+
+    private void PopulateProfileSelector(string? selectProfile = null)
+    {
+        var target = !string.IsNullOrWhiteSpace(selectProfile) ? selectProfile : LastSelectedProfile;
+        if (string.IsNullOrWhiteSpace(target))
+            target = Config.Hub.Mode.ToString();
+
+        var standardNames = new HashSet<string>(Enum.GetNames<GameMode>(), StringComparer.OrdinalIgnoreCase);
+        var items = new List<ProfileOption>();
+        foreach (var m in Enum.GetValues<GameMode>())
+            items.Add(new ProfileOption(m.ToString(), m.ToString(), m));
+
+        var custom = GetAllKnownProfiles()
+            .Where(name => !standardNames.Contains(name))
+            .Select(name => (Name: name, Mode: ResolveKnownProfileMode(name) ?? Config.Hub.Mode))
+            .OrderBy(z => z.Mode)
+            .ThenBy(z => z.Name, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (name, mode) in custom)
+            items.Add(new ProfileOption($"{name} ({mode})", name, mode));
+
+        items.Add(new ProfileOption("+ New Profile...", string.Empty, Config.Hub.Mode, IsNewAction: true));
+
+        UpdatingProfileSelector = true;
+        try
+        {
+            CB_Game.Items.Clear();
+            foreach (var item in items)
+                CB_Game.Items.Add(item);
+
+            var idx = items.FindIndex(z => !z.IsNewAction && z.Profile.Equals(target, StringComparison.OrdinalIgnoreCase));
+            if (idx < 0)
+                idx = items.FindIndex(z => !z.IsNewAction && z.Mode == Config.Hub.Mode);
+            if (idx < 0)
+                idx = 0;
+
+            CB_Game.SelectedIndex = idx;
+            if (items[idx] is { IsNewAction: false } chosen)
+                LastSelectedProfile = chosen.Profile;
+        }
+        finally
+        {
+            UpdatingProfileSelector = false;
+        }
     }
 
     private string[] GetDisplayedProfiles()
@@ -372,6 +437,8 @@ public sealed partial class Main : Form
             if (runner.IsRunning || runner.RunOnce)
                 profiles.TryAdd(profile, runner.Mode);
         }
+        foreach (var profile in CreatedProfiles)
+            profiles.TryAdd(profile, Config.GetProfileMode(profile));
 
         if (profiles.Count == 0)
             profiles[Config.Hub.Mode.ToString()] = Config.Hub.Mode;
@@ -467,12 +534,30 @@ public sealed partial class Main : Form
 
     private void CB_Game_SelectedIndexChanged(object? sender, EventArgs e)
     {
-        if (CB_Game.SelectedValue is int val)
+        if (UpdatingProfileSelector || CB_Game.SelectedItem is not ProfileOption opt)
+            return;
+
+        if (opt.IsNewAction)
         {
-            var mode = (GameMode)val;
-            RefreshProfileOptions(mode);
-            RefreshRoutineOptions(mode);
+            var defaultMode = ResolveKnownProfileMode(LastSelectedProfile) ?? Config.Hub.Mode;
+            var created = ProfileDialog.ShowCreateProfile(this, defaultMode, GetAllKnownProfiles());
+            if (created is { } newProfile)
+            {
+                _ = Config.GetProfileSettings(newProfile.Profile, newProfile.Mode);
+                CreatedProfiles.Add(newProfile.Profile);
+                PopulateProfileSelector(newProfile.Profile);
+                RefreshRoutineOptions(newProfile.Mode);
+                RefreshProfileTabs();
+            }
+            else
+            {
+                PopulateProfileSelector(LastSelectedProfile);
+            }
+            return;
         }
+
+        LastSelectedProfile = opt.Profile;
+        RefreshRoutineOptions(opt.Mode);
     }
 
     private void TC_Hub_SelectedIndexChanged(object? sender, EventArgs e)
@@ -506,6 +591,167 @@ public sealed partial class Main : Form
             page.Controls.Add(RTB_Logs);
 
         LogForwarder?.SetFilter(page.Tag as string);
+    }
+
+    private void InitializeHubTabContextMenu()
+    {
+        var renameItem = new ToolStripMenuItem("Rename Profile...");
+        renameItem.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(ContextMenuProfile))
+                TryRenameProfile(ContextMenuProfile);
+        };
+        HubTabMenu.Items.Add(renameItem);
+
+        var removeItem = new ToolStripMenuItem("Remove Profile");
+        removeItem.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(ContextMenuProfile))
+                TryRemoveProfile(ContextMenuProfile);
+        };
+        HubTabMenu.Items.Add(removeItem);
+
+        TC_Hub.MouseUp += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right)
+                return;
+
+            var idx = TC_Hub.HitTestTab(e.Location);
+            if (idx <= 0 || TC_Hub.TabPages[idx].Tag is not string profile)
+                return;
+
+            // Built-in GameMode profiles cannot be renamed/deleted; only custom profiles can.
+            if (Enum.TryParse<GameMode>(profile, ignoreCase: true, out GameMode _))
+                return;
+
+            ContextMenuProfile = profile;
+            var isRunning = Runners.TryGetValue(profile, out var runner) && runner.IsRunning;
+            renameItem.Enabled = !isRunning;
+            renameItem.Text = isRunning ? $"Rename '{profile}' (Stop bots first)" : $"Rename '{profile}'...";
+            removeItem.Enabled = !isRunning;
+            removeItem.Text = isRunning ? $"Remove '{profile}' (Stop bots first)" : $"Remove '{profile}'";
+            HubTabMenu.Show(TC_Hub, e.Location);
+        };
+    }
+
+    private void TryRenameProfile(string oldProfile)
+    {
+        if (Enum.TryParse<GameMode>(oldProfile, ignoreCase: true, out GameMode _))
+            return;
+
+        if (Runners.TryGetValue(oldProfile, out var existingRunner) && existingRunner.IsRunning)
+        {
+            WinFormsUtil.Alert($"Stop all bots on profile '{oldProfile}' before renaming it.");
+            return;
+        }
+
+        var newProfile = ProfileDialog.ShowRenameProfile(this, oldProfile, GetAllKnownProfiles());
+        if (string.IsNullOrWhiteSpace(newProfile) || newProfile.Equals(oldProfile, StringComparison.Ordinal))
+            return;
+
+        var oldConfigKey = Config.GameHubs.Keys.FirstOrDefault(k => k.Equals(oldProfile, StringComparison.OrdinalIgnoreCase));
+        if (oldConfigKey is not null && Config.GameHubs.Remove(oldConfigKey, out var settings))
+            Config.GameHubs[newProfile] = settings;
+
+        if (Runners.Remove(oldProfile, out var runner))
+        {
+            runner.ProfileName = newProfile;
+            Runners[newProfile] = runner;
+        }
+
+        if (CreatedProfiles.Remove(oldProfile))
+            CreatedProfiles.Add(newProfile);
+
+        foreach (var row in FLP_Bots.Controls.OfType<BotController>())
+        {
+            if (!Config.GetBotProfile(row.State).Equals(oldProfile, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            row.State.Profile = newProfile;
+            if (row.Runner?.GetBot(row.State)?.Bot is PokeRoutineExecutorBase bot)
+            {
+                bot.LogProfileTag = newProfile;
+                RegisterBotLogIdentity(bot, newProfile);
+            }
+            row.ReloadStatus();
+        }
+
+        if (LastSelectedProfile.Equals(oldProfile, StringComparison.OrdinalIgnoreCase))
+            LastSelectedProfile = newProfile;
+
+        PopulateProfileSelector(LastSelectedProfile);
+        UpdateTitle();
+        RefreshProfileTabs();
+
+        // Keep the renamed tab selected in TC_Hub if user had it open.
+        for (int i = 1; i < TC_Hub.TabPages.Count; i++)
+        {
+            if (TC_Hub.TabPages[i].Tag is string tag && tag.Equals(newProfile, StringComparison.OrdinalIgnoreCase))
+            {
+                TC_Hub.SelectedIndex = i;
+                break;
+            }
+        }
+    }
+
+    private void TryRemoveProfile(string profile)
+    {
+        if (Enum.TryParse<GameMode>(profile, ignoreCase: true, out GameMode _))
+            return;
+
+        if (Runners.TryGetValue(profile, out var existingRunner) && existingRunner.IsRunning)
+        {
+            WinFormsUtil.Alert($"Stop all bots on profile '{profile}' before removing it.");
+            return;
+        }
+
+        var mode = Config.GetProfileMode(profile);
+        var defaultProfile = mode.ToString();
+        var affectedRows = FLP_Bots.Controls
+            .OfType<BotController>()
+            .Where(c => Config.GetBotProfile(c.State).Equals(profile, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var promptText = affectedRows.Count > 0
+            ? $"Remove profile '{profile}' and its settings? {affectedRows.Count} bot(s) will be reassigned to '{defaultProfile}'."
+            : $"Remove profile '{profile}' and its settings?";
+
+        if (WinFormsUtil.Prompt(MessageBoxButtons.YesNo, promptText) != DialogResult.Yes)
+            return;
+
+        // Reassign any bots on this profile back to the default profile for that GameMode.
+        foreach (var row in affectedRows)
+        {
+            var cfg = row.State;
+            var oldRunner = row.Runner;
+            var targetRunner = GetOrCreateRunner(defaultProfile, mode);
+            var newBot = targetRunner.CreateBotFromConfig(cfg);
+
+            if (oldRunner is not null)
+            {
+                UnregisterBotLogIdentity(oldRunner.GetBot(cfg)?.Bot as PokeRoutineExecutorBase);
+                oldRunner.Remove(cfg, callStop: false);
+            }
+
+            cfg.Profile = defaultProfile;
+            targetRunner.Add(newBot);
+            RegisterBotLogIdentity(newBot, defaultProfile);
+            row.Initialize(targetRunner, cfg, r => Config.SyncHubConfig(r.Config, r.ProfileName));
+        }
+
+        Runners.Remove(profile);
+        CreatedProfiles.Remove(profile);
+
+        var configKey = Config.GameHubs.Keys.FirstOrDefault(k => k.Equals(profile, StringComparison.OrdinalIgnoreCase));
+        if (configKey is not null)
+            Config.GameHubs.Remove(configKey);
+
+        if (LastSelectedProfile.Equals(profile, StringComparison.OrdinalIgnoreCase))
+            LastSelectedProfile = defaultProfile;
+
+        PopulateProfileSelector(LastSelectedProfile);
+        UpdateTitle();
+        RefreshProfileTabs();
     }
 
     private ProgramConfig GetCurrentConfiguration()
@@ -699,8 +945,8 @@ public sealed partial class Main : Form
         Bots.Add(cfg);
         UpdateTitle();
         RefreshProfileTabs();
-        if (ControlsLoaded && CB_Game.SelectedValue is int selectedVal && (GameMode)selectedVal == mode)
-            RefreshProfileOptions(mode, profile);
+        if (ControlsLoaded)
+            PopulateProfileSelector(LastSelectedProfile);
         return true;
     }
 
@@ -716,20 +962,62 @@ public sealed partial class Main : Form
             TB_IP.Text = details.IP;
             NUD_Port.Text = details.Port.ToString();
             CB_Protocol.SelectedIndex = (int)details.Protocol;
-            CB_Game.SelectedValue = (int)GetBotMode(cfg);
-            CB_Profile.Text = Config.GetBotProfile(cfg);
+            var botProfile = Config.GetBotProfile(cfg);
+            PopulateProfileSelector(botProfile);
+            RefreshRoutineOptions(GetBotMode(cfg));
             CB_Routine.SelectedValue = (int)cfg.InitialRoutine;
         });
 
+        row.ChangeProfile += (s, e) => ChangeBotProfile(row);
+
         row.Remove += (s, e) =>
         {
-            UnregisterBotLogIdentity(runner.GetBot(row.State)?.Bot as PokeRoutineExecutorBase);
+            var currentRunner = row.Runner ?? runner;
+            UnregisterBotLogIdentity(currentRunner.GetBot(row.State)?.Bot as PokeRoutineExecutorBase);
             Bots.Remove(row.State);
-            runner.Remove(row.State, !runner.Config.SkipConsoleBotCreation);
+            currentRunner.Remove(row.State, !currentRunner.Config.SkipConsoleBotCreation);
             FLP_Bots.Controls.Remove(row);
             UpdateTitle();
             RefreshProfileTabs();
         };
+    }
+
+    private void ChangeBotProfile(BotController row)
+    {
+        var cfg = row.State;
+        var currentRunner = row.Runner;
+        if (currentRunner is null)
+            return;
+
+        var mode = GetBotMode(cfg);
+        var currentProfile = Config.GetBotProfile(cfg);
+        var chosen = ProfileDialog.ShowChangeProfile(this, mode, currentProfile, GetProfilesForMode(mode), ResolveKnownProfileMode);
+        if (string.IsNullOrWhiteSpace(chosen) || chosen.Equals(currentProfile, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var newRunner = GetOrCreateRunner(chosen, mode);
+        PokeRoutineExecutorBase newBot;
+        try
+        {
+            newBot = newRunner.CreateBotFromConfig(cfg);
+        }
+        catch (Exception ex)
+        {
+            WinFormsUtil.Error(ex.Message);
+            return;
+        }
+
+        UnregisterBotLogIdentity(currentRunner.GetBot(cfg)?.Bot as PokeRoutineExecutorBase);
+        currentRunner.Remove(cfg, callStop: false);
+
+        cfg.Profile = chosen;
+        newRunner.Add(newBot);
+        RegisterBotLogIdentity(newBot, chosen);
+        row.Initialize(newRunner, cfg, r => Config.SyncHubConfig(r.Config, r.ProfileName));
+
+        PopulateProfileSelector(LastSelectedProfile);
+        UpdateTitle();
+        RefreshProfileTabs();
     }
 
     private PokeBotState CreateNewBotConfig()
@@ -739,8 +1027,9 @@ public sealed partial class Main : Form
         var cfg = BotConfigUtil.GetConfig<SwitchConnectionConfig>(ip, port);
         cfg.Protocol = (SwitchProtocol)WinFormsUtil.GetIndex(CB_Protocol);
 
-        var mode = (GameMode)WinFormsUtil.GetIndex(CB_Game);
-        var profile = string.IsNullOrWhiteSpace(CB_Profile.Text) ? mode.ToString() : CB_Profile.Text.Trim();
+        var selected = CB_Game.SelectedItem as ProfileOption;
+        var mode = selected is { IsNewAction: false } ? selected.Mode : Config.Hub.Mode;
+        var profile = selected is { IsNewAction: false } ? selected.Profile : mode.ToString();
         var pk = new PokeBotState
         {
             Connection = cfg,
