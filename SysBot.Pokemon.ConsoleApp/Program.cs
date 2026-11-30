@@ -72,14 +72,27 @@ public static class BotContainer
                 Console.WriteLine($"Failed to add bot: {bot}");
         }
 
-        foreach (var (profile, settings) in prog.GameHubs)
+        if (prog.Bots.Length == 0 || prog.Hub.SkipConsoleBotCreation)
         {
-            if (!string.IsNullOrWhiteSpace(settings.Token))
-                _ = GetOrCreateRunner(prog, profile, prog.GetProfileMode(profile));
+            foreach (var (profile, settings) in prog.GameHubs)
+            {
+                if (!string.IsNullOrWhiteSpace(settings.Token))
+                    _ = GetOrCreateRunner(prog, profile, prog.GetProfileMode(profile));
+            }
         }
 
         if (Runners.Count == 0)
             _ = GetOrCreateRunner(prog, prog.Hub.Mode.ToString(), prog.Hub.Mode);
+
+        var dupTokens = Runners.Values
+            .Select(r => (r.ProfileName, Token: prog.GetProfileSettings(r.ProfileName, r.Mode).Token.Trim()))
+            .Where(x => !string.IsNullOrEmpty(x.Token))
+            .GroupBy(x => x.Token, StringComparer.Ordinal)
+            .Where(g => g.Count() > 1)
+            .Select(g => string.Join(", ", g.Select(x => x.ProfileName)))
+            .ToList();
+        if (dupTokens.Count > 0)
+            Console.WriteLine($"Warning: The following active profiles share the same Discord bot token: {string.Join(" | ", dupTokens)}.");
 
         foreach (var runner in Runners.Values)
             runner.StartAll();

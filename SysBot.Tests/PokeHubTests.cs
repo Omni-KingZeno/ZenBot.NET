@@ -278,6 +278,58 @@ public class PokeHubTests
         GameMode.LA.HasHeldItems().Should().BeFalse();
     }
 
+    [Fact]
+    public void TestPB7StoredSizeAndResetCP()
+    {
+        // LGPE's live box working copy only allocates 232 (0xE8) stored bytes; writing all 260 SIZE_STORED bytes corrupts metadata.
+        PokeDataOffsetsLGPE.BoxStoredSize.Should().Be(232);
+        var pk = new PB7
+        {
+            EncryptionConstant = 0x12345678,
+            Species = (ushort)Species.Pikachu,
+            CurrentLevel = 50,
+            Stat_CP = 9999,
+        };
+        pk.SIZE_STORED.Should().Be(260);
+        (PokeDataOffsetsLGPE.BoxStoredSize + 0x1C).Should().Be(pk.SIZE_PARTY);
+
+        pk.ResetPartyStats();
+        pk.ResetCP();
+        pk.RefreshChecksum();
+        pk.Stat_CP.Should().Be(pk.CalcCP);
+        pk.Stat_CP.Should().NotBe(9999);
+
+        Span<byte> encrypted = stackalloc byte[pk.SIZE_PARTY];
+        pk.WriteEncryptedDataParty(encrypted);
+        encrypted.Length.Should().Be(PokeDataOffsetsLGPE.BoxFormatSlotSize);
+
+        Span<byte> decrypted = stackalloc byte[pk.SIZE_PARTY];
+        pk.WriteDecryptedDataParty(decrypted);
+        encrypted.SequenceEqual(decrypted).Should().BeFalse();
+
+        var roundTrip = new PB7(encrypted.ToArray());
+        roundTrip.ChecksumValid.Should().BeTrue();
+        roundTrip.Species.Should().Be((ushort)Species.Pikachu);
+        roundTrip.Stat_CP.Should().Be(pk.CalcCP);
+    }
+
+    [Fact]
+    public void TestPB7ResetCPMatchesCalcCP()
+    {
+        var pk = new PB7
+        {
+            Species = (ushort)Species.Pikachu,
+            CurrentLevel = 50,
+            Stat_CP = 9999,
+        };
+
+        pk.ResetPartyStats();
+        pk.ResetCP();
+
+        pk.Stat_CP.Should().Be(pk.CalcCP);
+        pk.Stat_CP.Should().NotBe(9999);
+    }
+
     private static void Test<T>() where T : PKM, new()
     {
         var cfg = new PokeTradeHubConfig { Distribution = { DistributeWhileIdle = true } };

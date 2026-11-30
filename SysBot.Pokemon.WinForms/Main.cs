@@ -255,10 +255,14 @@ public sealed partial class Main : Form
             var p = Config.GetBotProfile(bot);
             profiles.TryAdd(p, GetBotMode(bot));
         }
-        foreach (var (profile, gameHub) in Config.GameHubs)
+
+        if (Bots.Count == 0 || Config.Hub.SkipConsoleBotCreation)
         {
-            if (!string.IsNullOrWhiteSpace(gameHub.Token))
-                profiles.TryAdd(profile, Config.GetProfileMode(profile));
+            foreach (var (profile, gameHub) in Config.GameHubs)
+            {
+                if (!string.IsNullOrWhiteSpace(gameHub.Token))
+                    profiles.TryAdd(profile, Config.GetProfileMode(profile));
+            }
         }
 
         if (profiles.Count == 0)
@@ -268,6 +272,26 @@ public sealed partial class Main : Form
             .OrderBy(z => z.Value)
             .ThenBy(z => z.Key, StringComparer.OrdinalIgnoreCase)
             .Select(z => GetOrCreateRunner(z.Key, z.Value));
+    }
+
+    private bool TryGetDuplicateActiveTokenWarning(out string warning)
+    {
+        var duplicates = GetActiveRunners()
+            .Select(r => (r.ProfileName, Token: Config.GetProfileSettings(r.ProfileName, r.Mode).Token.Trim()))
+            .Where(x => !string.IsNullOrEmpty(x.Token))
+            .GroupBy(x => x.Token, StringComparer.Ordinal)
+            .Where(g => g.Count() > 1)
+            .Select(g => string.Join(", ", g.Select(x => x.ProfileName)))
+            .ToList();
+
+        if (duplicates.Count > 0)
+        {
+            warning = $"The following active profiles share the same Discord bot token: {string.Join(" | ", duplicates)}. Give each active profile its own token (or remove unused bots) before starting.";
+            return true;
+        }
+
+        warning = string.Empty;
+        return false;
     }
 
     private static bool SupportsRoutine(GameMode mode, PokeRoutineType routine) => mode switch
@@ -326,6 +350,11 @@ public sealed partial class Main : Form
         ControlsLoaded = true;
         InitializeHubTabContextMenu();
         InitializeHubGridContextMenu();
+        PG_Hub.PropertyValueChanged += (_, _) =>
+        {
+            foreach (var runner in Runners.Values)
+                Config.SyncHubConfig(runner.Config, runner.ProfileName);
+        };
         LastSelectedProfile = Config.Hub.Mode.ToString();
         PopulateProfileSelector(LastSelectedProfile);
         RefreshProfileTabs();
@@ -439,9 +468,11 @@ public sealed partial class Main : Form
             if (runner.IsRunning || runner.RunOnce)
                 profiles.TryAdd(profile, runner.Mode);
         }
+        var includeTokenOnly = Bots.Count == 0 || Config.Hub.SkipConsoleBotCreation;
         foreach (var (profile, settings) in Config.GameHubs)
         {
-            if (!Enum.TryParse<GameMode>(profile, ignoreCase: true, out GameMode _) || !string.IsNullOrWhiteSpace(settings.Token))
+            var isCustom = !Enum.TryParse<GameMode>(profile, ignoreCase: true, out GameMode _);
+            if (isCustom || (includeTokenOnly && !string.IsNullOrWhiteSpace(settings.Token)))
                 profiles.TryAdd(profile, Config.GetProfileMode(profile));
         }
         foreach (var profile in CreatedProfiles)
@@ -975,6 +1006,11 @@ public sealed partial class Main : Form
     private async void B_Start_Click(object sender, EventArgs e)
     {
         SaveCurrentConfig();
+        if (TryGetDuplicateActiveTokenWarning(out var dupWarning))
+        {
+            WinFormsUtil.Alert(dupWarning);
+            return;
+        }
         await CheckForUpdate();
 
         StartAll();
@@ -989,6 +1025,9 @@ public sealed partial class Main : Form
     /// </summary>
     private void StartAll(bool sendStartCommand = true)
     {
+        if (TryGetDuplicateActiveTokenWarning(out var dupWarning))
+            LogUtil.LogError(dupWarning, "Form");
+
         LogUtil.LogInfo("Starting all bots...", "Form");
         foreach (var runner in GetActiveRunners())
         {
