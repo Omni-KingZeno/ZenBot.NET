@@ -10,6 +10,7 @@ public static class PokeDataOffsetsLGPE
     public const string LetsGoEeveeID = "0100187003A36000";
 
     public const int BoxFormatSlotSize  = 0x104;
+    public const int BoxStoredSize      = BoxFormatSlotSize - 0x1C;
     public const int TrainerDataLength  = 0x168;
     public const int SlotCount          = 25;
     public const int GapSize            = 380;
@@ -22,6 +23,8 @@ public static class PokeDataOffsetsLGPE
     public const uint TrainerDataOffset             = 0x53321CF0;
     public const uint TextSpeedOffset               = 0x53321EDC;
     public const uint OverworldOffset               = 0x5E1CE550;
+    public const uint BoxOpenSlot1Offset            = 0xAD5DE700;
+    public const uint TradeBoxSlot1Offset           = 0xAD5DEB50;
 
     // MAIN Offsets
     public const uint WaitingScreenOffset           = 0x15363d8;

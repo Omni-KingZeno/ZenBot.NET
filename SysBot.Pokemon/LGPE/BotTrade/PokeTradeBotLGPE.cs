@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
-using System.Text;
 using PKHeX.Core;
 using PKHeX.Core.Searching;
 using SysBot.Base;
@@ -252,6 +251,10 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
 
         await Click(A, 1000, token).ConfigureAwait(false);
 
+        var lastOffered = poke.Type == PokeTradeType.Clone
+            ? await Connection.ReadBytesAsync(TradePartnerPokemonOffset, 8, token).ConfigureAwait(false)
+            : [];
+
         var codes = poke.PictoCodes;
         Log($"Entering Link Trade Code: {string.Join("-", codes.Select(c => c.ToString()))}");
         await EnterLinkCode(codes, token).ConfigureAwait(false);
@@ -293,12 +296,6 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
             return PokeTradeResult.NoTrainerFound;
         }
 
-        if (hub.Config.Trade.UseTradePartnerDetails && TradeExtensions<PB7>.TrySetPartnerDetails(this, tradePartner, poke, hub.Config, out var toSendEdited))
-        {
-            toSend = toSendEdited;
-            await SetBoxPokemon(toSendEdited, 0, 0, token).ConfigureAwait(false);
-        }
-
         var trainerNID = ulong.Parse(tradePartner.SyncID, NumberStyles.HexNumber);
         RecordUtil<PokeTradeBotLGPE>.Record($"Initiating\t{trainerNID:X16}\t{tradePartner.OT}\t{poke.Trainer.TrainerName}\t{poke.Trainer.ID}\t{poke.Id}\t{toSend.EncryptionConstant:X8}");
         var message = $"Found Link Trade partner: {tradePartner.OT}-{tradePartner.TID7:000000} (ID: {trainerNID})";
@@ -312,28 +309,81 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
             return partnerCheck;
         }
 
-        await poke.SendNotification(this, message).ConfigureAwait(false);
-
         if (poke.Type == PokeTradeType.Dump)
         {
+            await poke.SendNotification(this, message).ConfigureAwait(false);
             var result = await ProcessDumpTradeAsync(poke, token).ConfigureAwait(false);
             await ExitTrade(false, token).ConfigureAwait(false);
             return result;
         }
+
         if (poke.Type == PokeTradeType.Clone)
         {
-            var result = await ProcessCloneTradeAsync(poke, sav, token);
-            await ExitTrade(false, token);
-            return result;
+            await poke.SendNotification(this, $"{message}. Waiting for a Pokémon...").ConfigureAwait(false);
+
+            var tradeOffered = await ReadUntilChanged(TradePartnerPokemonOffset, lastOffered, 10_000, 0_500, token).ConfigureAwait(false);
+            if (!tradeOffered)
+            {
+                await ExitTrade(false, token).ConfigureAwait(false);
+                return PokeTradeResult.TrainerTooSlow;
+            }
+
+            var offered = await ReadUntilPresent(TradePartnerPokemonOffset, 25_000, 1_000, token).ConfigureAwait(false);
+            var oldEC = await Connection.ReadBytesAsync(TradePartnerPokemonOffset, 8, token).ConfigureAwait(false);
+            if (offered is null || offered.Species == 0 || !offered.ChecksumValid)
+            {
+                Log("Trade ended because a valid Pokémon was not offered.");
+                await ExitTrade(false, token).ConfigureAwait(false);
+                return PokeTradeResult.TrainerTooSlow;
+            }
+
+            (toSend, PokeTradeResult update) = await HandleClone(poke, offered, oldEC, token).ConfigureAwait(false);
+            if (update != PokeTradeResult.Success)
+            {
+                await ExitTrade(false, token).ConfigureAwait(false);
+                return update;
+            }
+        }
+        else
+        {
+            await poke.SendNotification(this, message).ConfigureAwait(false);
+
+            if (hub.Config.Trade.UseTradePartnerDetails && TradeExtensions<PB7>.TrySetPartnerDetails(this, tradePartner, poke, hub.Config, out var toSendEdited))
+            {
+                // Wait until the Trade Box screen is active so TradeBoxSlot1Offset (0xAD5DEB50) is allocated.
+                var boxWait = Stopwatch.StartNew();
+                while (await GetCurrentScreen(2, token).ConfigureAwait(false) is not ScreenScenario.Box)
+                {
+                    if (await IsOnOverworld(token).ConfigureAwait(false))
+                        return PokeTradeResult.TrainerLeft;
+                    if (boxWait.ElapsedMilliseconds >= 15_000)
+                        break;
+                    await Task.Delay(250, token).ConfigureAwait(false);
+                }
+
+                var screen = await GetCurrentScreen(2, token).ConfigureAwait(false);
+                if (screen is ScreenScenario.Box)
+                {
+                    toSend = toSendEdited;
+                    await InjectTradeBoxSlot1(toSendEdited, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    Log($"Skipping Trade Box injection: expected Box screen, got {screen}.");
+                }
+            }
         }
 
         while (await GetCurrentScreen(2, token).ConfigureAwait(false) is ScreenScenario.Box)
             await Click(A, 1000, token).ConfigureAwait(false);
 
-        await poke.SendNotification(this, "You have 15 seconds to select your trade Pokemon.").ConfigureAwait(false);
-        Log("Waiting on trade screen...");
+        if (poke.Type != PokeTradeType.Clone)
+        {
+            await poke.SendNotification(this, "You have 15 seconds to select your trade Pokemon.").ConfigureAwait(false);
+            Log("Waiting on trade screen...");
+            await Task.Delay(15_000, token).ConfigureAwait(false);
+        }
 
-        await Task.Delay(15_000, token).ConfigureAwait(false);
         var tradeResult = await ConfirmAndStartTrading(poke, 0, token);
         if (tradeResult != PokeTradeResult.Success)
         {
@@ -351,7 +401,7 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
         //trade was successful
         var received = await ReadBoxPokemon(0, 0, token).ConfigureAwait(false);
         // Pokémon in b1s1 is same as the one they were supposed to receive (was never sent).
-        if (SearchUtil.HashByDetails(received) == SearchUtil.HashByDetails(toSend) && received.Checksum == toSend.Checksum)
+        if (poke.Type != PokeTradeType.Clone && SearchUtil.HashByDetails(received) == SearchUtil.HashByDetails(toSend) && received.Checksum == toSend.Checksum)
         {
             Log("User did not complete the trade.");
             await ExitTrade(false, token).ConfigureAwait(false);
@@ -444,170 +494,61 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
         }
     }
 
-    private async Task<PokeTradeResult> ProcessCloneTradeAsync(PokeTradeDetail<PB7> detail, SAV7b sav, CancellationToken token)
+    private async Task InjectTradeBoxSlot1(PB7 pk, CancellationToken token)
     {
-        await detail.SendNotification(this, "Highlight the Pokemon in your box You would like Cloned up to 6 at a time! " +
-            "You have 5 seconds between highlights to move to the next pokemon. (The first 5 starts now!). " +
-            "If you would like to less than 6 remain on the same pokemon until the trade begins.").ConfigureAwait(false);
-        await Task.Delay(10_000, token);
+        // Move cursor off Slot 1, write the 232-byte encrypted PB7 to the live Trade Box working copy,
+        // then return to Slot 1 so the trade UI refreshes its selection data.
+        await SetStick(SwitchStick.RIGHT, 30000, 0, 200, token).ConfigureAwait(false);
+        await SetStick(SwitchStick.RIGHT, 0, 0, 500, token).ConfigureAwait(false);
+        await SetTradeBoxPokemon(pk, token).ConfigureAwait(false);
+        await Task.Delay(250, token).ConfigureAwait(false);
+        await SetStick(SwitchStick.RIGHT, -30000, 0, 200, token).ConfigureAwait(false);
+        await SetStick(SwitchStick.RIGHT, 0, 0, 500, token).ConfigureAwait(false);
+    }
 
-        var offered = await ReadPokemon(TradePartnerPokemonOffset, token).ConfigureAwait(false);
-        var clones = new List<PB7>() { offered };
-        await detail.SendNotification(this, $"You added {(Species)offered.Species} to the clone list.").ConfigureAwait(false);
-
+    private async Task<(PB7 toSend, PokeTradeResult check)> HandleClone(PokeTradeDetail<PB7> poke, PB7 offered, byte[] oldEC, CancellationToken token)
+    {
         if (hub.Config.Discord.ReturnPKMs)
-            await detail.SendNotification(this, offered, "Here's what you showed me!").ConfigureAwait(false);
+            await poke.SendNotification(this, offered, "Here's what you showed me!").ConfigureAwait(false);
 
-        for (int i = 0; i < 6; i++)
+        var la = new LegalityAnalysis(offered);
+        if (!la.Valid)
         {
-            await Task.Delay(5_000, token);
+            Log($"Clone request (from {poke.Trainer.TrainerName}) has detected an invalid Pokémon: {GetSpeciesName(offered.Species)}.");
+            if (DumpSetting.Dump && !string.IsNullOrEmpty(DumpSetting.DumpFolder))
+                DumpPokemon(DumpSetting.DumpFolder, "hacked", offered);
 
-            var newOffered = await ReadPokemon(TradePartnerPokemonOffset, token).ConfigureAwait(false);
-            if (clones.Any(z => SearchUtil.HashByDetails(z) == SearchUtil.HashByDetails(newOffered)))
-            {
-                continue;
-            }
-            else
-            {
-                clones.Add(newOffered);
-                offered = newOffered;
-                await detail.SendNotification(this, $"You added {(Species)offered.Species} to the clone list.").ConfigureAwait(false);
+            var report = la.Report();
+            Log(report);
+            await poke.SendNotification(this, "This Pokémon is not legal per PKHeX's legality checks. I am forbidden from cloning this. Exiting trade.").ConfigureAwait(false);
+            await poke.SendNotification(this, report).ConfigureAwait(false);
 
-                if (hub.Config.Discord.ReturnPKMs)
-                    await detail.SendNotification(this, offered, "Here's what you showed me!").ConfigureAwait(false);
-            }
-
-        }
-       
-        var clonestring = new StringBuilder();
-        foreach (var str in clones)
-            clonestring.AppendLine($"{(Species)str.Species}");
-        await detail.SendNotification(this, $"Pokemon to be Cloned{Environment.NewLine}{clonestring}").ConfigureAwait(false);
-     
-        await detail.SendNotification(this,"Exiting Trade to inject clones, please reconnect using the same link code.").ConfigureAwait(false);
-        await ExitTrade(false,token);
-
-        foreach (var (i, clone) in clones.Select((clone, i) => (i, clone)))
-        {
-            await SetBoxPokemon(clone, 0, i, token).ConfigureAwait(false);
-            await Task.Delay(1000, token).ConfigureAwait(false);
+            return (offered, PokeTradeResult.IllegalTrade);
         }
 
-        await Click(X, 2000, token).ConfigureAwait(false);
-        Log("Opening menu...");
+        var clone = offered.Clone();
+        var cloneSpecies = GetSpeciesName(clone.Species);
+        await poke.SendNotification(this, $"**Cloned your {cloneSpecies}!**\nNow press B to cancel your offer and trade me a Pokémon you don't want.").ConfigureAwait(false);
+        Log($"Cloned a {cloneSpecies}. Waiting for user to change their Pokémon...");
 
-        while (await GetCurrentScreen(4, token).ConfigureAwait(false) is not ScreenScenario.Menu)
+        // Separate this out from WaitForPokemonChanged since we compare to old EC from original read.
+        var partnerFound = await ReadUntilChanged(TradePartnerPokemonOffset, oldEC, 15_000, 0_200, token).ConfigureAwait(false);
+        if (!partnerFound)
         {
-            await Click(B, 2000, token);
-            await Click(X, 2000, token);
+            await poke.SendNotification(this, "**HEY CHANGE IT NOW OR I AM LEAVING!!!**").ConfigureAwait(false);
+            // They get one more chance.
+            partnerFound = await ReadUntilChanged(TradePartnerPokemonOffset, oldEC, 15_000, 0_200, token).ConfigureAwait(false);
         }
 
-        Log("Selecting communicate...");
-        await SetStick(SwitchStick.RIGHT, 30000, 0, 0, token).ConfigureAwait(false);
-        await SetStick(SwitchStick.RIGHT, 0, 0, 0, token).ConfigureAwait(false);
-        while (await GetCurrentScreen(2, token).ConfigureAwait(false) is ScreenScenario.Menu ||
-              await GetCurrentScreen(4, token).ConfigureAwait(false) is ScreenScenario.WaitingToTrade)
+        var pk2 = await ReadUntilPresent(TradePartnerPokemonOffset, 25_000, 1_000, token).ConfigureAwait(false);
+        if (!partnerFound || pk2 is null || SearchUtil.HashByDetails(pk2) == SearchUtil.HashByDetails(offered))
         {
-            await Click(A, 1000, token);
-            if (await GetCurrentScreen(2, token).ConfigureAwait(false) is ScreenScenario.Save or ScreenScenario.Save2)
-            {
-                while (!await IsOnOverworld(token))
-                    await Click(B, 1000, token);
-
-                await Click(X, 2000, token).ConfigureAwait(false);
-
-                Log("Opening menu...");
-                while (await GetCurrentScreen(4, token).ConfigureAwait(false) is not ScreenScenario.Menu)
-                {
-                    await Click(B, 2000, token);
-                    await Click(X, 2000, token);
-                }
-                Log("Selecting communicate...");
-                await SetStick(SwitchStick.RIGHT, 30000, 0, 0, token).ConfigureAwait(false);
-                await SetStick(SwitchStick.RIGHT, 0, 0, 0, token).ConfigureAwait(false);
-            }
+            Log("Trade partner did not change their Pokémon.");
+            return (offered, PokeTradeResult.TrainerTooSlow);
         }
 
-        await Task.Delay(2000, token);
-        Log("Selecting faraway connection...");
-
-        await SetStick(SwitchStick.RIGHT, 0, -30000, 0, token).ConfigureAwait(false);
-        await SetStick(SwitchStick.RIGHT, 0, 0, 0, token).ConfigureAwait(false);
-        await Click(A, 10000, token).ConfigureAwait(false);
-
-        await Click(A, 1000, token).ConfigureAwait(false);
-        await EnterLinkCode(detail.PictoCodes, token).ConfigureAwait(false);
-        await detail.TradeSearching(this).ConfigureAwait(false);
-        Log($"Searching for user {detail.Trainer.TrainerName}...");
-        var waitingTimer = new Stopwatch();
-        var tradeMaxWaitTime = hub.Config.Trade.TradeWaitTime * 1_000;
-        waitingTimer.Start();
-
-        while (await IsInWaitingScreen(token).ConfigureAwait(false))
-        {
-            await Task.Delay(100, token);
-            if (waitingTimer.ElapsedMilliseconds >= tradeMaxWaitTime)
-            {
-                await detail.TradeCanceled(this, PokeTradeResult.NoTrainerFound).ConfigureAwait(false);
-                Log($"{detail.Trainer.TrainerName} not found");
-
-                await ExitTrade(false, token);
-                hub.Config.Stream.EndEnterCode(this);
-                return PokeTradeResult.NoTrainerFound;
-            }
-        }
-
-        await Task.Delay(10000, token);
-        var tradePartner = await GetTradePartnerInfo(sav, token).ConfigureAwait(false);
-        if (!IsValidTradePartner(sav, tradePartner.OT, tradePartner.SID7))
-        {
-            await detail.TradeCanceled(this, PokeTradeResult.NoTrainerFound).ConfigureAwait(false);
-            Log($"{detail.Trainer.TrainerName} not found");
-
-            await ExitTrade(false, token).ConfigureAwait(false);
-            hub.Config.Stream.EndEnterCode(this);
-            return PokeTradeResult.NoTrainerFound;
-        }
-
-        var trainerNID = ulong.Parse(tradePartner.SyncID, NumberStyles.HexNumber);
-        var message = $"Found Link Trade partner: {tradePartner.OT}-{tradePartner.TID7:000000} (ID: {trainerNID})";
-
-        foreach (var toSend in clones)
-        {
-            for (int q = 0; q < clones.IndexOf(toSend); q++)
-            {
-                await SetStick(SwitchStick.RIGHT, 30000, 0, 0, token);
-                await SetStick(SwitchStick.RIGHT, 0, 0, 1000, token).ConfigureAwait(false);
-            }
-
-            while (await GetCurrentScreen(2, token).ConfigureAwait(false) is ScreenScenario.Box)
-                await Click(A, 1000, token).ConfigureAwait(false);
-
-            await detail.SendNotification(this, $"Sending {(Species)toSend.Species}. You have 15 seconds to select your trade pokemon").ConfigureAwait(false);
-            Log("Waiting on trade screen...");
-
-            await Task.Delay(10_000, token).ConfigureAwait(false);
-            await detail.SendNotification(this, "You have 5 seconds left to get to the trade screen to not break the trade").ConfigureAwait(false);
-            await Task.Delay(5_000, token);
-
-            var tradeResult = await ConfirmAndStartTrading(detail, clones.IndexOf(toSend), token);
-            if (tradeResult != PokeTradeResult.Success)
-            {
-                if (tradeResult == PokeTradeResult.TrainerLeft)
-                    Log("Trade canceled because trainer left the trade.");
-                await ExitTrade(false, token).ConfigureAwait(false);
-                return tradeResult;
-            }
-
-            if (token.IsCancellationRequested)
-            {
-                await ExitTrade(false, token).ConfigureAwait(false);
-                return PokeTradeResult.RoutineCancel;
-            }
-            await Task.Delay(30_000, token);
-        }
-        await ExitTrade(false, token);
-        return PokeTradeResult.Success;
+        await InjectTradeBoxSlot1(clone, token).ConfigureAwait(false);
+        return (clone, PokeTradeResult.Success);
     }
 
     private async Task<PokeTradeResult> ProcessDumpTradeAsync(PokeTradeDetail<PB7> detail, CancellationToken token)

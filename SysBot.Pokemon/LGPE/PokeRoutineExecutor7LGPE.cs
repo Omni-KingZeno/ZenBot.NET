@@ -10,28 +10,49 @@ public abstract class PokeRoutineExecutor7LGPE(PokeBotState cfg) : PokeRoutineEx
     public static uint GetBoxOffset(int box) => BoxStartOffset + (uint)((BoxFormatSlotSize + GapSize) * SlotCount * box);
     public static uint GetSlotOffset(int box, int slot) => GetBoxOffset(box) + (uint)((BoxFormatSlotSize + GapSize) * slot);
 
+    private static PB7 CreateNormalizedPB7(byte[] data)
+    {
+        var pk = new PB7(data);
+        if (pk.Species != 0 && pk.ChecksumValid)
+        {
+            pk.ResetPartyStats();
+            pk.ResetCP();
+        }
+        return pk;
+    }
+
     public override async Task<PB7> ReadPokemon(ulong offset, CancellationToken token) =>
         await ReadPokemon(offset, BoxFormatSlotSize, token).ConfigureAwait(false);
 
     public override async Task<PB7> ReadPokemon(ulong offset, int size, CancellationToken token) =>
-        new(Require(await Connection.ReadBytesAsync((uint)offset, size, token).ConfigureAwait(false), size));
+        CreateNormalizedPB7(Require(await Connection.ReadBytesAsync((uint)offset, size, token).ConfigureAwait(false), size));
 
     public async Task SetBoxPokemon(PB7 pk, int box, int slot, CancellationToken token)
     {
         var offset = GetSlotOffset(box, slot);
 
+        pk.ResetPartyStats();
+        pk.ResetCP();
+        pk.RefreshChecksum();
+
         Span<byte> data = stackalloc byte[pk.SIZE_PARTY];
-        pk.WriteDecryptedDataParty(data);
+        pk.WriteEncryptedDataParty(data);
 
-        var full = data.ToArray();
-
-        var chunkLength = BoxFormatSlotSize - 0x1C;
-
-        var chunk1 = full.AsSpan(0, chunkLength).ToArray();
+        var chunk1 = data[..BoxStoredSize].ToArray();
+        var chunk2 = data.Slice(BoxStoredSize, 0x1C).ToArray();
         await Connection.WriteBytesAsync(chunk1, offset, token).ConfigureAwait(false);
+        await Connection.WriteBytesAsync(chunk2, offset + (uint)BoxStoredSize + 0x70, token).ConfigureAwait(false);
+    }
 
-        var chunk2 = full.AsSpan(chunkLength, 0x1C).ToArray();
-        await Connection.WriteBytesAsync(chunk2, offset + (uint)chunkLength + 0x70, token).ConfigureAwait(false);
+    /// <summary>
+    /// Writes the 232-byte (<c>0xE8</c>) encrypted stored <see cref="PB7"/> directly to LGPE's live Link Trade Box Slot 1 working copy.
+    /// </summary>
+    public async Task SetTradeBoxPokemon(PB7 pk, CancellationToken token)
+    {
+        pk.RefreshChecksum();
+        Span<byte> data = stackalloc byte[pk.SIZE_STORED];
+        pk.WriteEncryptedDataStored(data);
+        await Connection.WriteBytesAsync(data[..BoxStoredSize].ToArray(), TradeBoxSlot1Offset, token).ConfigureAwait(false);
     }
 
     public override async Task<PB7> ReadBoxPokemon(int box, int slot, CancellationToken token)
@@ -39,13 +60,10 @@ public abstract class PokeRoutineExecutor7LGPE(PokeBotState cfg) : PokeRoutineEx
         var offset = GetSlotOffset(box, slot);
         var data = await Connection.ReadBytesAsync(offset, BoxFormatSlotSize + GapSize, token).ConfigureAwait(false);
         Require(data, BoxFormatSlotSize + GapSize);
-        var chunkLength = BoxFormatSlotSize - 0x1C;
-        var chunk1 = data.AsSpan(0, chunkLength).ToArray();
-        var chunk2 = data.AsSpan(chunkLength + 0x70, 0x1C).ToArray();
-        Span<byte> fullData = new byte[chunk1.Length + chunk2.Length];
-        chunk1.CopyTo(fullData);
-        chunk2.CopyTo(fullData[chunk1.Length..]);
-        return new PB7(fullData.ToArray());
+        var fullData = new byte[BoxFormatSlotSize];
+        data.AsSpan(0, BoxStoredSize).CopyTo(fullData);
+        data.AsSpan(BoxStoredSize + 0x70, 0x1C).CopyTo(fullData.AsSpan(BoxStoredSize));
+        return CreateNormalizedPB7(fullData);
     }
 
     public override async Task<PB7> ReadPokemonPointer(IEnumerable<long> jumps, int size, CancellationToken token)
@@ -67,6 +85,20 @@ public abstract class PokeRoutineExecutor7LGPE(PokeBotState cfg) : PokeRoutineEx
             msWaited += waitInterval;
         }
         return null;
+    }
+
+    public async Task<bool> ReadUntilChanged(uint offset, byte[] comparison, int waitms, int waitInterval, CancellationToken token)
+    {
+        int msWaited = 0;
+        while (msWaited < waitms)
+        {
+            var data = await Connection.ReadBytesAsync(offset, comparison.Length, token).ConfigureAwait(false);
+            if (!data.SequenceEqual(comparison))
+                return true;
+            await Task.Delay(waitInterval, token).ConfigureAwait(false);
+            msWaited += waitInterval;
+        }
+        return false;
     }
 
     public async Task<SAV7b> IdentifyTrainer(CancellationToken token)
