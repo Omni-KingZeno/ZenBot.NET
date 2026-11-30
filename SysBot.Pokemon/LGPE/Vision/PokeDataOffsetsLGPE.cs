@@ -18,6 +18,7 @@ public static class PokeDataOffsetsLGPE
     // HEAP Offsets
     public const uint Trader1MyStatusOffset         = 0x41A28240;
     public const uint Trader2MyStatusOffset         = 0x41A28078;
+    public const uint TradeUpdateCounterOffset      = 0x41A22850;
     public const uint TradePartnerPokemonOffset     = 0x41A22858;
     public const uint BoxStartOffset                = 0x533675B0;
     public const uint TrainerDataOffset             = 0x53321CF0;
