@@ -40,7 +40,7 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
             Log("Identifying trainer data of the host console.");
             var sav = await IdentifyTrainer(token).ConfigureAwait(false);
             RecentTrainerCache.SetRecentTrainer(sav);
-           
+
             Log($"Starting main {nameof(PokeTradeBotLGPE)} loop.");
             await InnerLoop(sav, token).ConfigureAwait(false);
         }
@@ -379,12 +379,19 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
 
         if (poke.Type != PokeTradeType.Clone)
         {
-            await poke.SendNotification(this, "You have 15 seconds to select your trade Pokemon.").ConfigureAwait(false);
-            Log("Waiting on trade screen...");
-            await Task.Delay(15_000, token).ConfigureAwait(false);
+            await poke.SendNotification(this, "Waiting for you to select your trade Pokémon...").ConfigureAwait(false);
+            Log("Waiting for trade partner to select a Pokémon...");
+            var waitResult = await WaitForTradePartnerSelection(token).ConfigureAwait(false);
+            if (waitResult != PokeTradeResult.Success)
+            {
+                if (waitResult == PokeTradeResult.TrainerLeft)
+                    Log("Trade canceled because trainer left the trade.");
+                await ExitTrade(false, token).ConfigureAwait(false);
+                return waitResult;
+            }
         }
 
-        var tradeResult = await ConfirmAndStartTrading(poke, 0, token);
+        var tradeResult = await ConfirmAndStartTrading(toSend, 0, token).ConfigureAwait(false);
         if (tradeResult != PokeTradeResult.Success)
         {
             if (tradeResult == PokeTradeResult.TrainerLeft)
@@ -445,11 +452,63 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
         }
     }
 
-    private async Task<PokeTradeResult> ConfirmAndStartTrading(PokeTradeDetail<PB7> detail, int slot, CancellationToken token)
+    private async Task<PokeTradeResult> WaitForTradePartnerSelection(CancellationToken token)
+    {
+        const int noSelectionTimeoutMs = 15_000;
+        const int selectionSettleMs = 3_000;
+        const int partnerHeaderOffset = (int)(TradePartnerPokemonOffset - TradeUpdateCounterOffset);
+        const int partnerHeaderLength = 8;
+        const int snapshotSize = partnerHeaderOffset + partnerHeaderLength;
+
+        var maxWaitMs = Math.Max(hub.Config.Trade.TradeWaitTime * 1_000, noSelectionTimeoutMs);
+
+        var initialSnapshot = Require(await Connection.ReadBytesAsync(TradeUpdateCounterOffset, snapshotSize, token).ConfigureAwait(false), snapshotSize);
+        var lastUpdateCounter = BitConverter.ToUInt32(initialSnapshot, 0);
+        var lastPartnerHeader = initialSnapshot[partnerHeaderOffset..snapshotSize];
+
+        var waitTimer = Stopwatch.StartNew();
+        var settleTimer = new Stopwatch();
+        bool partnerSelectionChanged = false;
+
+        while (waitTimer.ElapsedMilliseconds < maxWaitMs)
+        {
+            if (await IsOnOverworld(token).ConfigureAwait(false) ||
+                await GetCurrentScreen(2, token).ConfigureAwait(false) is ScreenScenario.Box or ScreenScenario.Menu)
+            {
+                return PokeTradeResult.TrainerLeft;
+            }
+
+            var currentSnapshot = Require(await Connection.ReadBytesAsync(TradeUpdateCounterOffset, snapshotSize, token).ConfigureAwait(false), snapshotSize);
+            var currentUpdateCounter = BitConverter.ToUInt32(currentSnapshot, 0);
+            if (currentUpdateCounter != lastUpdateCounter || !currentSnapshot.AsSpan(partnerHeaderOffset, partnerHeaderLength).SequenceEqual(lastPartnerHeader))
+            {
+                lastUpdateCounter = currentUpdateCounter;
+                currentSnapshot.AsSpan(partnerHeaderOffset, partnerHeaderLength).CopyTo(lastPartnerHeader);
+                partnerSelectionChanged = true;
+                settleTimer.Restart();
+            }
+
+            if (partnerSelectionChanged && settleTimer.ElapsedMilliseconds >= selectionSettleMs)
+            {
+                var partnerPokemon = await ReadPokemon(TradePartnerPokemonOffset, token).ConfigureAwait(false);
+                if (partnerPokemon.Species != 0 && partnerPokemon.ChecksumValid)
+                    return PokeTradeResult.Success;
+            }
+
+            if (!partnerSelectionChanged && waitTimer.ElapsedMilliseconds >= noSelectionTimeoutMs)
+                return PokeTradeResult.Success;
+
+            await Task.Delay(250, token).ConfigureAwait(false);
+        }
+
+        return PokeTradeResult.Success;
+    }
+
+    private async Task<PokeTradeResult> ConfirmAndStartTrading(PB7 toSend, int slot, CancellationToken token)
     {
         var offeredData = await SwitchConnection.ReadBytesAsync(TradePartnerPokemonOffset, 0x104, token);
         var offered = new PB7(offeredData);
-        if (hub.Config.Trade.DisallowTradeEvolve && TradeEvolutions.WillTradeEvolve(offered.Species, offered.Form, offered.HeldItem, detail.TradeData.Species))
+        if (hub.Config.Trade.DisallowTradeEvolve && TradeEvolutions.WillTradeEvolve(offered.Species, offered.Form, offered.HeldItem, toSend.Species))
         {
             Log($"Trade cancelled because trainer offered a {GetSpeciesName(offered.Species)} that would evolve upon trade.");
             return PokeTradeResult.TradeEvolveNotAllowed;
@@ -470,7 +529,7 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
         Log("Checking for received pokemon in slot 1...");
         while (true)
         {
-            
+
             var newEC = await Connection.ReadBytesAsync(GetSlotOffset(0, slot), 8, token).ConfigureAwait(false);
             if (!newEC.SequenceEqual(oldEC))
             {
@@ -583,7 +642,7 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
         int currentPosition = 0;
 
         foreach (PictoCode code in codes)
-                {
+        {
             int targetPosition = (int)code;
             await SelectPicto(currentPosition, targetPosition, token).ConfigureAwait(false);
 
@@ -591,11 +650,11 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
             await Task.Delay(200, token).ConfigureAwait(false);
 
             currentPosition = targetPosition;
-                }
-            }
+        }
+    }
 
     private async Task SelectPicto(int currentPosition, int targetPosition, CancellationToken token)
-            {
+    {
         if (currentPosition == targetPosition)
             return;
 
@@ -606,12 +665,12 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
         int targetColumn = targetPosition % 5;
 
         if (currentRow != targetRow)
-                {
+        {
             var vDirection = (targetRow > currentRow) ? -30000 : 30000;
             await SetStick(SwitchStick.RIGHT, 0, (short)vDirection, 0, token).ConfigureAwait(false);
             await SetStick(SwitchStick.RIGHT, 0, 0, delay, token).ConfigureAwait(false);
             await Task.Delay(100, token).ConfigureAwait(false);
-            }
+        }
 
         if (currentColumn != targetColumn)
         {
@@ -693,11 +752,11 @@ public class PokeTradeBotLGPE(PokeTradeHub<PB7> hub, PokeBotState cfg) : PokeRou
                 await RestartGameLGPE(hub.Config, token).ConfigureAwait(false);
                 return;
             }
-            
+
             await Click(B, 1_000, token).ConfigureAwait(false);
             if (await IsOnOverworld(token).ConfigureAwait(false))
                 return;
-           
+
             await Click(await GetCurrentScreen(2, token).ConfigureAwait(false)
                 is ScreenScenario.Box or ScreenScenario.YesNoSelector ? A : B, 1_000, token).ConfigureAwait(false);
 
