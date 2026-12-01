@@ -18,6 +18,9 @@ public class PokeDataOffsetsSV
     public IReadOnlyList<long> Trader2MyStatusPointer         { get; } = [0x473A110, 0x48, 0xE0, 0x0];
     public IReadOnlyList<long> PortalBoxStatusPointer         { get; } = [0x475A0D0, 0x188, 0x350, 0xF0, 0x140, 0x78];
     public IReadOnlyList<long> IsConnectedPointer             { get; } = [0x4739648, 0x30];
+    public IReadOnlyList<long> SurpriseTradeStatePointer      { get; } = [0x4739648, 0x34];
+    public IReadOnlyList<long> SurpriseTradeSearchPointer     { get; } = [0x4739648, 0x40, 0x18];
+    public IReadOnlyList<long> SurpriseTradeSessionPointer    { get; } = [0x4739648, 0x40, 0x10, 0x100, 0x0];
     public IReadOnlyList<long> OverworldPointer               { get; } = [0x473ADE0, 0x160, 0xE8, 0x28];
 
     public const int BoxFormatSlotSize = 0x158;

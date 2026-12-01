@@ -15,8 +15,10 @@ public class PokeTradeHub<T> where T : PKM, new()
         Config = config;
         var pool = new PokemonPool<T>(config);
         var GApool = new GiveawayPool<T>();
+        var surprisePool = new SurprisePool<T>(config);
         Ledy = new LedyDistributor<T>(pool);
         Giveaway = new GiveawayDistributor<T>(GApool);
+        Surprise = new SurpriseTradeDistributor<T>(surprisePool);
         BotSync = new BotSynchronizer(config.Distribution);
         var plural = BotSync.Barrier.ParticipantCount > 1 ? "s" : "";
         BotSync.BarrierReleasingActions.Add(() => LogUtil.LogInfo($"{BotSync.Barrier.ParticipantCount} bot{plural} released."));
@@ -40,5 +42,9 @@ public class PokeTradeHub<T> where T : PKM, new()
 
     #region Giveaway Queue
     public readonly GiveawayDistributor<T> Giveaway;
+    #endregion
+
+    #region Surprise Trade
+    public readonly SurpriseTradeDistributor<T> Surprise;
     #endregion
 }

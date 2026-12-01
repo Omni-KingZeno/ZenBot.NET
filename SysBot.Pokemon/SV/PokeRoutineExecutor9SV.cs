@@ -1,4 +1,5 @@
 using PKHeX.Core;
+using StbImageSharp;
 using SysBot.Base;
 using static System.Buffers.Binary.BinaryPrimitives;
 using static SysBot.Base.SwitchButton;
@@ -263,4 +264,237 @@ public abstract class PokeRoutineExecutor9SV(PokeBotState Config) : PokeRoutineE
         var data = await SwitchConnection.PointerPeek(1, Offsets.ConfigPointer, token).ConfigureAwait(false);
         return (TextSpeedOption)(RequireByte(data) & 3);
     }
+
+    public enum SurpriseTradeState : byte
+    {
+        None = 0,
+        Searching = 1,
+        PartnerFound = 2,
+        Completed = 3,
+    }
+
+    public static SurpriseTradeState ParseSurpriseTradeState(byte rawTradeState, byte? rawSearchState = null) => rawTradeState switch
+    {
+        2 => SurpriseTradeState.Completed,
+        1 => rawSearchState switch
+        {
+            0x02 => SurpriseTradeState.PartnerFound,
+            0x03 => SurpriseTradeState.Searching,
+            _ => SurpriseTradeState.Searching,
+        },
+        _ => SurpriseTradeState.None,
+    };
+
+    public async Task<SurpriseTradeState> GetSurpriseTradeState(CancellationToken token)
+    {
+        var (valid, offset) = await ValidatePointerAll(Offsets.SurpriseTradeStatePointer, token).ConfigureAwait(false);
+        if (!valid)
+            return SurpriseTradeState.None;
+
+        var rawTradeState = RequireByte(await SwitchConnection.ReadBytesAbsoluteAsync(offset, 1, token).ConfigureAwait(false));
+        if (rawTradeState != 1)
+            return ParseSurpriseTradeState(rawTradeState);
+
+        var (searchValid, searchOffset) = await ValidatePointerAll(Offsets.SurpriseTradeSearchPointer, token).ConfigureAwait(false);
+        if (!searchValid)
+            return SurpriseTradeState.Searching;
+
+        var rawSearchState = RequireByte(await SwitchConnection.ReadBytesAbsoluteAsync(searchOffset, 1, token).ConfigureAwait(false));
+        return ParseSurpriseTradeState(rawTradeState, rawSearchState);
+    }
+
+    public async Task<bool> CheckIfSurpriseTradeExecuted(CancellationToken token) =>
+        await GetSurpriseTradeState(token).ConfigureAwait(false) == SurpriseTradeState.PartnerFound;
+
+    /// <summary>
+    /// Reads the live Surprise Trade partner header and incoming Pokémon payload when a match is ready before claiming.
+    /// </summary>
+    public async Task<SurpriseTradePartnerSV?> TryGetSurpriseTradePartner(CancellationToken token)
+    {
+        try
+        {
+            if (await GetSurpriseTradeState(token).ConfigureAwait(false) != SurpriseTradeState.PartnerFound)
+                return null;
+
+            var (valid, offset) = await ValidatePointerAll(Offsets.SurpriseTradeSessionPointer, token).ConfigureAwait(false);
+            if (!valid)
+                return null;
+
+            var payload = await SwitchConnection.ReadBytesAbsoluteAsync(offset, 0x16C, token).ConfigureAwait(false);
+            var partner = new SurpriseTradePartnerSV(new SurpriseTradeMyStatus9(payload));
+            return partner.IsValid ? partner : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    public async Task<bool> CheckIfSurpriseTradeContinuePromptShown(CancellationToken token)
+    {
+        try
+        {
+            var bytes = await SwitchConnection.PixelPeek(token).ConfigureAwait(false);
+            if (bytes.Length == 0)
+                return false;
+
+            var img = ImageResult.FromMemory(bytes, ColorComponents.RedGreenBlueAlpha);
+            return IsSurpriseTradeContinuePromptPixels(img.Data, img.Width, img.Height);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    public static bool IsSurpriseTradeContinuePromptPixels(ReadOnlySpan<byte> rgba, int width, int height)
+    {
+        if (width < 320 || height < 180 || rgba.Length < width * height * 4)
+            return false;
+
+        int pyYes = (425 * height) / 720;
+        int pyNo = (480 * height) / 720;
+        int pyDlg = (615 * height) / 720;
+
+        ReadOnlySpan<int> optionX = [1060, 1100, 1130];
+        foreach (var refX in optionX)
+        {
+            int px = (refX * width) / 1280;
+            int yesOff = ((pyYes * width) + px) * 4;
+            if (!IsContinuePromptYesBar(rgba[yesOff], rgba[yesOff + 1], rgba[yesOff + 2]))
+                return false;
+
+            int noOff = ((pyNo * width) + px) * 4;
+            if (!IsContinuePromptNoBar(rgba[noOff], rgba[noOff + 1], rgba[noOff + 2]))
+                return false;
+        }
+
+        ReadOnlySpan<int> dlgX = [480, 640, 800];
+        foreach (var refX in dlgX)
+        {
+            int px = (refX * width) / 1280;
+            int dlgOff = ((pyDlg * width) + px) * 4;
+            if (!IsContinuePromptDialogueBox(rgba[dlgOff], rgba[dlgOff + 1], rgba[dlgOff + 2]))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsGoldHighlightBar(byte r, byte g, byte b) =>
+        r >= 220 && g >= 175 && g <= 230 && b <= 45;
+
+    private static bool IsContinuePromptYesBar(byte r, byte g, byte b) =>
+        IsGoldHighlightBar(r, g, b);
+
+    private static bool IsContinuePromptNoBar(byte r, byte g, byte b) =>
+        r >= 215 && g >= 215 && b >= 215 && Math.Abs(r - g) <= 20 && Math.Abs(g - b) <= 20;
+
+    private static bool IsContinuePromptDialogueBox(byte r, byte g, byte b) =>
+        r <= 40 && g >= 15 && g <= 55 && b >= 20 && b <= 65;
+
+    public enum PokePortalMenuOption : sbyte
+    {
+        None = -1,
+        UnionCircle = 0,
+        TeraRaidBattle = 1,
+        LinkTrade = 2,
+        SurpriseTrade = 3,
+        LinkBattle = 4,
+        BattleStadium = 5,
+        MysteryGift = 6,
+    }
+
+    private readonly record struct PortalMenuRow(PokePortalMenuOption Option, int YTop, int YMid, int YBot);
+
+    private static readonly PortalMenuRow[] PokePortalRows =
+    [
+        new(PokePortalMenuOption.UnionCircle, 183, 196, 209),
+        new(PokePortalMenuOption.TeraRaidBattle, 303, 316, 329),
+        new(PokePortalMenuOption.LinkTrade, 350, 362, 375),
+        new(PokePortalMenuOption.SurpriseTrade, 396, 410, 423),
+        new(PokePortalMenuOption.LinkBattle, 444, 456, 469),
+        new(PokePortalMenuOption.BattleStadium, 490, 502, 515),
+        new(PokePortalMenuOption.MysteryGift, 536, 550, 563),
+    ];
+
+    public async Task<PokePortalMenuOption> GetPokePortalSelection(CancellationToken token)
+    {
+        try
+        {
+            var bytes = await SwitchConnection.PixelPeek(token).ConfigureAwait(false);
+            if (bytes.Length == 0)
+                return PokePortalMenuOption.None;
+
+            var img = ImageResult.FromMemory(bytes, ColorComponents.RedGreenBlueAlpha);
+            return GetPokePortalSelectionPixels(img.Data, img.Width, img.Height);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return PokePortalMenuOption.None;
+        }
+    }
+
+    public static PokePortalMenuOption GetPokePortalSelectionPixels(ReadOnlySpan<byte> rgba, int width, int height)
+    {
+        if (width < 320 || height < 180 || rgba.Length < width * height * 4)
+            return PokePortalMenuOption.None;
+
+        ReadOnlySpan<int> sampleX = [260, 290, 320, 350, 370];
+        var matched = PokePortalMenuOption.None;
+        int matchedCount = 0;
+
+        foreach (var row in PokePortalRows)
+        {
+            int pyTop = (row.YTop * height) / 720;
+            int pyBot = (row.YBot * height) / 720;
+            int hits = 0;
+
+            foreach (var refX in sampleX)
+            {
+                int px = (refX * width) / 1280;
+                int topOff = ((pyTop * width) + px) * 4;
+                if (IsGoldHighlightBar(rgba[topOff], rgba[topOff + 1], rgba[topOff + 2]))
+                    hits++;
+
+                int botOff = ((pyBot * width) + px) * 4;
+                if (IsGoldHighlightBar(rgba[botOff], rgba[botOff + 1], rgba[botOff + 2]))
+                    hits++;
+            }
+
+            if (hits >= 6)
+            {
+                matched = row.Option;
+                matchedCount++;
+            }
+        }
+
+        if (matchedCount != 1)
+            return PokePortalMenuOption.None;
+
+        int unselectedLowerMatches = 0;
+        int pxLeft = (290 * width) / 1280;
+        int pxRight = (320 * width) / 1280;
+
+        for (int i = 2; i < PokePortalRows.Length; i++)
+        {
+            var row = PokePortalRows[i];
+            if (row.Option == matched)
+                continue;
+
+            int pyMid = (row.YMid * height) / 720;
+            int leftOff = ((pyMid * width) + pxLeft) * 4;
+            int rightOff = ((pyMid * width) + pxRight) * 4;
+            if (IsPortalUnselectedRow(rgba[leftOff], rgba[leftOff + 1], rgba[leftOff + 2])
+                && IsPortalUnselectedRow(rgba[rightOff], rgba[rightOff + 1], rgba[rightOff + 2]))
+            {
+                unselectedLowerMatches++;
+            }
+        }
+
+        return unselectedLowerMatches >= 3 ? matched : PokePortalMenuOption.None;
+    }
+
+    private static bool IsPortalUnselectedRow(byte r, byte g, byte b) =>
+        r <= 65 && g >= 25 && g <= 95 && b >= 50 && b <= 130;
 }

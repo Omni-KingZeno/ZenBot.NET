@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using PKHeX.Core;
 using SysBot.Base;
 
@@ -33,15 +34,28 @@ public abstract class PokemonPoolBase<T, TRequest>
         return choice;
     }
 
-    public T GetRandomSurprise()
+    public bool TryGetRandomSurprise([NotNullWhen(true)] out T? result)
     {
-        while (true)
+        for (int i = 0; i < Count; i++)
         {
             var rand = GetRandomPoke();
-            if (DisallowRandomRecipientTrade(rand))
-                continue;
-            return rand;
+            if (!DisallowRandomRecipientTrade(rand))
+            {
+                result = rand;
+                return true;
+            }
         }
+
+        result = default;
+        return false;
+    }
+
+    public T GetRandomSurprise()
+    {
+        if (TryGetRandomSurprise(out var result))
+            return result;
+
+        throw new InvalidOperationException("No eligible Pokémon available for Surprise Trade.");
     }
 
     protected static void Shuffle(IList<T> items, int start, int end, Random rnd)
@@ -149,12 +163,10 @@ public abstract class PokemonPoolBase<T, TRequest>
 
     public static bool DisallowRandomRecipientTrade(T pk)
     {
-        // Surprise Trade currently bans Mythicals and Legendaries, not Sub-Legendaries.
-        if (SpeciesCategory.IsLegendary(pk.Species))
-            return true;
-        if (SpeciesCategory.IsMythical(pk.Species))
-            return true;
-
-        return false;
+        // Surprise Trade bans Eggs, Legendaries, Mythicals, and fused forms, not Sub-Legendaries.
+        return pk.IsEgg
+            || SpeciesCategory.IsLegendary(pk.Species)
+            || SpeciesCategory.IsMythical(pk.Species)
+            || FormInfo.IsFusedForm(pk.Species, pk.Form, pk.Format);
     }
 }

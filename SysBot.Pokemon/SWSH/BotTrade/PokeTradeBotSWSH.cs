@@ -116,22 +116,43 @@ public class PokeTradeBotSWSH(PokeTradeHub<PK8> hub, PokeBotState Config) : Poke
         await SetCurrentBox(0, token).ConfigureAwait(false);
         while (!token.IsCancellationRequested && Config.NextRoutineType == type)
         {
-            var (detail, priority) = GetTradeData(type);
-            if (detail is null)
+            if (hub.Queues.TryDequeue(type, out var detail, out var priority))
             {
-                await WaitForQueueStep(waitCounter++, token).ConfigureAwait(false);
+                waitCounter = 0;
+                await ExecuteQueuedTrade(sav, detail, type, priority, token).ConfigureAwait(false);
                 continue;
             }
-            waitCounter = 0;
 
-            detail.IsProcessing = true;
-            string tradetype = $" ({detail.Type})";
-            Log($"Starting next {type}{tradetype} Bot Trade. Getting data...");
-            hub.Config.Stream.StartTrade(this, detail, hub);
-            hub.Queues.StartTrade(this, detail);
+            if (hub.Config.Distribution.SurpriseTradeWhileIdle && (hub.Surprise.Pool.TryGetRandomSurprise(out var surprisePkm) || hub.Ledy.Pool.TryGetRandomSurprise(out surprisePkm)))
+            {
+                waitCounter = 0;
+                UpdateBarrier(false);
+                hub.Config.Stream.IdleAssets(this);
+                await EnsureConnectedToYComm(OverworldOffset, hub.Config, token).ConfigureAwait(false);
+                _ = await PerformSurpriseTrade(sav, surprisePkm, token).ConfigureAwait(false);
+                continue;
+            }
 
-            await PerformTrade(sav, detail, type, priority, token).ConfigureAwait(false);
+            if (hub.Queues.TryDequeueLedy(out detail))
+            {
+                waitCounter = 0;
+                await ExecuteQueuedTrade(sav, detail, type, PokeTradePriorities.TierFree, token).ConfigureAwait(false);
+                continue;
+            }
+
+            await WaitForQueueStep(waitCounter++, token).ConfigureAwait(false);
         }
+    }
+
+    private async Task ExecuteQueuedTrade(SAV8SWSH sav, PokeTradeDetail<PK8> detail, PokeRoutineType type, uint priority, CancellationToken token)
+    {
+        detail.IsProcessing = true;
+        string tradetype = $" ({detail.Type})";
+        Log($"Starting next {type}{tradetype} Bot Trade. Getting data...");
+        hub.Config.Stream.StartTrade(this, detail, hub);
+        hub.Queues.StartTrade(this, detail);
+
+        await PerformTrade(sav, detail, type, priority, token).ConfigureAwait(false);
     }
 
     private Task WaitForQueueStep(int waitCounter, CancellationToken token)
@@ -202,9 +223,17 @@ public class PokeTradeBotSWSH(PokeTradeHub<PK8> hub, PokeBotState Config) : Poke
     private async Task DoSurpriseTrades(SAV8SWSH sav, CancellationToken token)
     {
         await SetCurrentBox(0, token).ConfigureAwait(false);
+        int waitCounter = 0;
         while (!token.IsCancellationRequested && Config.NextRoutineType == PokeRoutineType.SurpriseTrade)
         {
-            var pkm = hub.Ledy.Pool.GetRandomSurprise();
+            if (!hub.Surprise.Pool.TryGetRandomSurprise(out var pkm) && !hub.Ledy.Pool.TryGetRandomSurprise(out pkm))
+            {
+                if (waitCounter++ == 0)
+                    Log("Surprise Trade pool is empty. Waiting for eligible Pokémon...");
+                await Task.Delay(1_000, token).ConfigureAwait(false);
+                continue;
+            }
+            waitCounter = 0;
             await EnsureConnectedToYComm(OverworldOffset, hub.Config, token).ConfigureAwait(false);
             _ = await PerformSurpriseTrade(sav, pkm, token).ConfigureAwait(false);
         }

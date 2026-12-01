@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Sockets;
 using PKHeX.Core;
 using PKHeX.Core.Searching;
@@ -49,6 +50,10 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
     private bool StartFromOverworld = true;
     // Stores whether the last trade was Distribution with fixed code, in which case we don't need to re-enter the code.
     private bool LastTradeDistributionFixed;
+    // Stores whether we completed our first Surprise Trade cleanly inside the Poké Portal.
+    private bool InitialCompleted;
+    // Stores whether SV's X-menu cursor is already resting on Poké Portal after returning to the overworld.
+    private bool XMenuCursorOnPortal;
 
     // Track the last Pokémon we were offered since it persists between trades.
     private byte[] lastOffered = new byte[8];
@@ -70,6 +75,8 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
             // Force the bot to go through all the motions again on its first pass.
             StartFromOverworld = true;
             LastTradeDistributionFixed = false;
+            InitialCompleted = false;
+            XMenuCursorOnPortal = false;
 
             Log($"Starting main {nameof(PokeTradeBotSV)} loop.");
             await InnerLoop(sav, token).ConfigureAwait(false);
@@ -97,6 +104,7 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
             var task = Config.CurrentRoutineType switch
             {
                 PokeRoutineType.Idle => DoNothing(token),
+                PokeRoutineType.SurpriseTrade => DoSurpriseTrades(sav, token),
                 _ => DoTrades(sav, token),
             };
             try
@@ -128,24 +136,80 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
         var type = Config.CurrentRoutineType;
         int waitCounter = 0;
         await SetCurrentBox(0, token).ConfigureAwait(false);
-        while (!token.IsCancellationRequested && Config.NextRoutineType == type)
+        try
         {
-            var (detail, priority) = GetTradeData(type);
-            if (detail is null)
+            while (!token.IsCancellationRequested && Config.NextRoutineType == type)
             {
+                if (Hub.Queues.TryDequeue(type, out var detail, out var priority))
+                {
+                    waitCounter = 0;
+                    await ExecuteQueuedTrade(sav, detail, type, priority, token).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (Hub.Config.Distribution.SurpriseTradeWhileIdle && Hub.Surprise.Pool.TryGetRandomSurprise(out var surprisePkm))
+                {
+                    waitCounter = 0;
+                    Hub.Config.Stream.IdleAssets(this);
+                    _ = !InitialCompleted
+                        ? await PerformSurpriseTradeInitial(sav, surprisePkm, token).ConfigureAwait(false)
+                        : await PerformSurpriseTradeContinued(sav, surprisePkm, token).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (Hub.Queues.TryDequeueLedy(out detail))
+                {
+                    waitCounter = 0;
+                    await ExecuteQueuedTrade(sav, detail, type, PokeTradePriorities.TierFree, token).ConfigureAwait(false);
+                    continue;
+                }
+
                 await WaitForQueueStep(waitCounter++, token).ConfigureAwait(false);
-                continue;
             }
-            waitCounter = 0;
-
-            detail.IsProcessing = true;
-            string tradetype = $" ({detail.Type})";
-            Log($"Starting next {type}{tradetype} Bot Trade. Getting data...");
-            Hub.Config.Stream.StartTrade(this, detail, Hub);
-            Hub.Queues.StartTrade(this, detail);
-
-            await PerformTrade(sav, detail, type, priority, token).ConfigureAwait(false);
         }
+        finally
+        {
+            if (InitialCompleted && !token.IsCancellationRequested)
+                await DismissSurpriseContinuationPrompt(token).ConfigureAwait(false);
+            InitialCompleted = false;
+            StartFromOverworld = true;
+        }
+    }
+
+    private async Task ExecuteQueuedTrade(SAV9SV sav, PokeTradeDetail<PK9> detail, PokeRoutineType type, uint priority, CancellationToken token)
+    {
+        await PrepareForLinkTradeFromSurprise(token).ConfigureAwait(false);
+        detail.IsProcessing = true;
+        string tradetype = $" ({detail.Type})";
+        Log($"Starting next {type}{tradetype} Bot Trade. Getting data...");
+        Hub.Config.Stream.StartTrade(this, detail, Hub);
+        Hub.Queues.StartTrade(this, detail);
+
+        await PerformTrade(sav, detail, type, priority, token).ConfigureAwait(false);
+    }
+
+    private async Task PrepareForLinkTradeFromSurprise(CancellationToken token)
+    {
+        if (!InitialCompleted)
+            return;
+
+        InitialCompleted = false;
+        LastTradeDistributionFixed = false;
+        StartFromOverworld = true;
+
+        Log("Dismissing Surprise Trade continuation prompt for queued Link Trade.");
+        await DismissSurpriseContinuationPrompt(token).ConfigureAwait(false);
+    }
+
+    private async Task DismissSurpriseContinuationPrompt(CancellationToken token)
+    {
+        // Decline "Do you want to begin another Surprise Trade?" and wait until overworld control returns.
+        int tries = 0;
+        while (!await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false) && tries++ < 15)
+            await Click(B, 0_800, token).ConfigureAwait(false);
+
+        if (!await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false))
+            await RecoverToOverworld(token).ConfigureAwait(false);
     }
 
     private Task WaitForQueueStep(int waitCounter, CancellationToken token)
@@ -194,6 +258,356 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
         await HandleAbortedTrade(detail, type, priority, result).ConfigureAwait(false);
     }
 
+    private async Task DoSurpriseTrades(SAV9SV sav, CancellationToken token)
+    {
+        await SetCurrentBox(0, token).ConfigureAwait(false);
+        InitialCompleted = false;
+        StartFromOverworld = true;
+        int waitCounter = 0;
+        try
+        {
+            while (!token.IsCancellationRequested && Config.NextRoutineType == PokeRoutineType.SurpriseTrade)
+            {
+                if (!Hub.Surprise.Pool.TryGetRandomSurprise(out var pkm))
+                {
+                    if (waitCounter++ == 0)
+                    {
+                        Log(string.IsNullOrWhiteSpace(Hub.Config.Folder.SurpriseTradeFolder)
+                            ? "Surprise Trade folder is not configured. Set Folder.SurpriseTradeFolder and reload the Surprise Trade pool."
+                            : "Surprise Trade pool is empty. Add eligible Pokémon files to Folder.SurpriseTradeFolder and reload the pool.");
+                    }
+                    await Task.Delay(1_000, token).ConfigureAwait(false);
+                    continue;
+                }
+
+                waitCounter = 0;
+                _ = !InitialCompleted
+                    ? await PerformSurpriseTradeInitial(sav, pkm, token).ConfigureAwait(false)
+                    : await PerformSurpriseTradeContinued(sav, pkm, token).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (InitialCompleted && !token.IsCancellationRequested)
+                await DismissSurpriseContinuationPrompt(token).ConfigureAwait(false);
+            InitialCompleted = false;
+            StartFromOverworld = true;
+        }
+    }
+
+    private async Task<PokeTradeResult> PerformSurpriseTradeInitial(SAV9SV sav, PK9 pkm, CancellationToken token)
+    {
+        UpdateBarrier(false);
+        if (StartFromOverworld && !await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false))
+            await RecoverToOverworld(token).ConfigureAwait(false);
+
+        if (!StartFromOverworld && (!await IsConnectedOnline(ConnectedOffset, token).ConfigureAwait(false) || !await IsInPokePortal(PortalOffset, token).ConfigureAwait(false)))
+        {
+            await RecoverToOverworld(token).ConfigureAwait(false);
+            if (!await ConnectAndEnterPortal(token, PokePortalMenuOption.SurpriseTrade).ConfigureAwait(false))
+            {
+                await RecoverToOverworld(token).ConfigureAwait(false);
+                return PokeTradeResult.RecoverStart;
+            }
+        }
+        else if (StartFromOverworld)
+        {
+            if (!await ConnectAndEnterPortal(token, PokePortalMenuOption.SurpriseTrade).ConfigureAwait(false))
+            {
+                await RecoverToOverworld(token).ConfigureAwait(false);
+                return PokeTradeResult.RecoverStart;
+            }
+        }
+        else if (!await NavigatePokePortalTo(PokePortalMenuOption.SurpriseTrade, token).ConfigureAwait(false))
+        {
+            await RecoverToOverworld(token).ConfigureAwait(false);
+            return PokeTradeResult.RecoverStart;
+        }
+
+        var existingState = await GetSurpriseTradeState(token).ConfigureAwait(false);
+        if (existingState is SurpriseTradeState.Searching or SurpriseTradeState.PartnerFound)
+        {
+            Log($"Existing Surprise Trade detected ({existingState}); completing it before starting a new trade.");
+            bool pendingCompleted;
+            bool pendingReadyForContinued;
+            if (existingState == SurpriseTradeState.PartnerFound)
+            {
+                (pendingCompleted, pendingReadyForContinued) = await WaitAndCompleteSurpriseTrade(token, alreadyInPortalOnSurpriseTrade: true).ConfigureAwait(false);
+            }
+            else
+            {
+                if (!await TryExitPortalToOverworld(token).ConfigureAwait(false))
+                    await RecoverToOverworld(token).ConfigureAwait(false);
+                (pendingCompleted, pendingReadyForContinued) = await WaitAndCompleteSurpriseTrade(token).ConfigureAwait(false);
+            }
+            return await FinishSurpriseTradeAsync(pendingCompleted, pendingReadyForContinued, token).ConfigureAwait(false);
+        }
+
+        // Inject to b1s1.
+        Log("Starting next Surprise Trade. Getting data...");
+        await SetBoxPokemonAbsolute(BoxStartOffset, pkm, token, sav).ConfigureAwait(false);
+
+        Log("Selecting Surprise Trade.");
+        await Click(A, 2_000, token).ConfigureAwait(false);
+        await Task.Delay(0_750, token).ConfigureAwait(false);
+
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            if (await IsInBox(PortalOffset, token).ConfigureAwait(false))
+                break;
+
+            if (attempt is 3 or 6 && await IsInPokePortal(PortalOffset, token).ConfigureAwait(false))
+                await Click(A, 0_800, token).ConfigureAwait(false);
+            else
+                await Task.Delay(0_500, token).ConfigureAwait(false);
+        }
+
+        if (!await IsInBox(PortalOffset, token).ConfigureAwait(false))
+        {
+            Log("Failed to open Surprise Trade box; recovering.");
+            InitialCompleted = false;
+            await RecoverToOverworld(token).ConfigureAwait(false);
+            return PokeTradeResult.RecoverStart;
+        }
+
+        XMenuCursorOnPortal = true;
+        var (completed, readyForContinued) = await CompleteSurpriseTrade(pkm, token).ConfigureAwait(false);
+        return await FinishSurpriseTradeAsync(completed, readyForContinued, token).ConfigureAwait(false);
+    }
+
+    private async Task<PokeTradeResult> PerformSurpriseTradeContinued(SAV9SV sav, PK9 pkm, CancellationToken token)
+    {
+        var tries = 0;
+        while (!await IsInBox(PortalOffset, token).ConfigureAwait(false))
+        {
+            if (++tries > 30)
+            {
+                Log("Failed to re-enter Surprise Trade box; recovering.");
+                InitialCompleted = false;
+                await RecoverToOverworld(token).ConfigureAwait(false);
+                return PokeTradeResult.RecoverStart;
+            }
+
+            await Click(A, 0_700, token).ConfigureAwait(false);
+            if (await IsInBox(PortalOffset, token).ConfigureAwait(false))
+                break;
+        }
+
+        XMenuCursorOnPortal = true;
+        Log("Starting next Surprise Trade. Getting data...");
+        await SetBoxPokemonAbsolute(BoxStartOffset, pkm, token, sav).ConfigureAwait(false);
+
+        await Click(A, 0_700, token).ConfigureAwait(false);
+
+        var (completed, readyForContinued) = await CompleteSurpriseTrade(pkm, token).ConfigureAwait(false);
+        return await FinishSurpriseTradeAsync(completed, readyForContinued, token).ConfigureAwait(false);
+    }
+
+    private async Task<PokeTradeResult> FinishSurpriseTradeAsync(bool completed, bool readyForContinued, CancellationToken token)
+    {
+        if (!completed)
+        {
+            InitialCompleted = false;
+            await RecoverToOverworld(token).ConfigureAwait(false);
+            return PokeTradeResult.RecoverStart;
+        }
+
+        var received = await ReadPokemon(BoxStartOffset, BoxFormatSlotSize, token).ConfigureAwait(false);
+        if (received.Species != 0)
+            Log($"Received {(Species)received.Species} (OT: {received.OriginalTrainerName}) from Surprise Trade.");
+
+        if (DumpSetting.Dump && !string.IsNullOrEmpty(DumpSetting.DumpFolder))
+            DumpPokemon(DumpSetting.DumpFolder, "surprise", received);
+
+        TradeSettings.AddCompletedSurprise();
+        InitialCompleted = readyForContinued;
+        StartFromOverworld = true;
+        if (!readyForContinued)
+            await RecoverToOverworld(token).ConfigureAwait(false);
+
+        return PokeTradeResult.Success;
+    }
+
+    public async Task<(bool Completed, bool ReadyForContinued)> CompleteSurpriseTrade(PK9 pkm, CancellationToken token)
+    {
+        Log($"Selecting Pokémon: {pkm.FileName}");
+
+        int tries = 0;
+        while (!await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false))
+        {
+            tries++;
+            await Click(A, 0_500, token).ConfigureAwait(false);
+
+            if (await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false))
+                break;
+
+            if (tries > 60)
+            {
+                if (await CheckIfSurpriseTradeExecuted(token).ConfigureAwait(false))
+                    break;
+
+                Log("Failed to return to overworld after selecting Surprise Trade Pokémon; recovering.");
+                return (false, false);
+            }
+        }
+
+        // Brief settle delay after returning to the overworld before polling for a trade partner.
+        await Task.Delay(1_000, token).ConfigureAwait(false);
+        return await WaitAndCompleteSurpriseTrade(token).ConfigureAwait(false);
+    }
+
+    private async Task<bool> TryExitPortalToOverworld(CancellationToken token)
+    {
+        int backTries = 0;
+        while (!await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false) && backTries++ < 15)
+            await Click(B, 0_800, token).ConfigureAwait(false);
+
+        XMenuCursorOnPortal = false;
+        return await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false);
+    }
+
+    private async Task<(bool Completed, bool ReadyForContinued)> WaitAndCompleteSurpriseTrade(CancellationToken token, bool alreadyInPortalOnSurpriseTrade = false)
+    {
+        if (!alreadyInPortalOnSurpriseTrade)
+        {
+            Log("Waiting for Surprise Trade partner...");
+            var waitSw = Stopwatch.StartNew();
+            int consecutiveDetects = 0;
+
+            while (true)
+            {
+                var state = await GetSurpriseTradeState(token).ConfigureAwait(false);
+                if (state == SurpriseTradeState.PartnerFound)
+                {
+                    if (++consecutiveDetects >= 2)
+                        break;
+
+                    await Task.Delay(0_500, token).ConfigureAwait(false);
+                    continue;
+                }
+
+                consecutiveDetects = 0;
+                if (!await IsConnectedOnline(ConnectedOffset, token).ConfigureAwait(false))
+                {
+                    Log("Disconnected while waiting for Surprise Trade; recovering.");
+                    return (false, false);
+                }
+
+                if (state is SurpriseTradeState.None or SurpriseTradeState.Completed && waitSw.ElapsedMilliseconds >= 5_000)
+                {
+                    Log("Surprise Trade search ended unexpectedly; recovering.");
+                    return (false, false);
+                }
+
+                if (waitSw.Elapsed.TotalSeconds >= 180)
+                {
+                    Log("Timed out waiting for Surprise Trade partner; recovering.");
+                    return (false, false);
+                }
+
+                await Task.Delay(1_000, token).ConfigureAwait(false);
+            }
+
+            Log("Surprise Trade partner found!");
+
+            if (!await ConnectAndEnterPortal(token, PokePortalMenuOption.SurpriseTrade, xMenuAlreadyOnPortal: XMenuCursorOnPortal).ConfigureAwait(false))
+            {
+                Log("Failed to open Poké Portal on Surprise Trade.");
+                return (false, false);
+            }
+        }
+
+        bool willTradeEvolve = false;
+        var partner = await TryGetSurpriseTradePartner(token).ConfigureAwait(false);
+        if (partner != null)
+        {
+            Log(partner.FormatLogSummary());
+            willTradeEvolve = partner.WillTradeEvolve;
+            if (willTradeEvolve)
+                Log("Incoming Pokémon will trade-evolve; extending Surprise Trade completion timeout.");
+        }
+
+        var oldHeader = await SwitchConnection.ReadBytesAbsoluteAsync(BoxStartOffset, 8, token).ConfigureAwait(false);
+        Log("Completing Surprise Trade...");
+        await Click(A, 0_800, token).ConfigureAwait(false);
+        await Task.Delay(2_500, token).ConfigureAwait(false);
+
+        var sw = Stopwatch.StartNew();
+        bool swapped = false;
+        long lastAdvanceMs = 0;
+        int completionTimeoutMs = willTradeEvolve ? 110_000 : 65_000;
+        int advanceIntervalMs = willTradeEvolve ? 2_000 : 3_000;
+
+        while (sw.ElapsedMilliseconds < completionTimeoutMs)
+        {
+            if (!swapped)
+            {
+                var curHeader = await SwitchConnection.ReadBytesAbsoluteAsync(BoxStartOffset, 8, token).ConfigureAwait(false);
+                if ((curHeader.Length == oldHeader.Length && !curHeader.AsSpan().SequenceEqual(oldHeader))
+                    || await GetSurpriseTradeState(token).ConfigureAwait(false) == SurpriseTradeState.Completed)
+                {
+                    swapped = true;
+                }
+            }
+
+            if (swapped)
+            {
+                if (await CheckIfSurpriseTradeContinuePromptShown(token).ConfigureAwait(false))
+                {
+                    Log("Surprise Trade Complete!");
+                    return (true, true);
+                }
+
+                if (await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false))
+                {
+                    Log("Surprise Trade Complete!");
+                    return (true, false);
+                }
+
+                var postState = await GetSurpriseTradeState(token).ConfigureAwait(false);
+                if (postState is SurpriseTradeState.Searching or SurpriseTradeState.PartnerFound)
+                {
+                    Log("Detected a newly queued Surprise Trade during completion; handing off to recovery.");
+                    return (false, false);
+                }
+
+                if (sw.ElapsedMilliseconds >= 34_000 && (sw.ElapsedMilliseconds - lastAdvanceMs) >= advanceIntervalMs)
+                {
+                    if (await CheckIfSurpriseTradeContinuePromptShown(token).ConfigureAwait(false))
+                    {
+                        Log("Surprise Trade Complete!");
+                        return (true, true);
+                    }
+
+                    // Advance Pokédex registration, evolution, or completion text with A (never B, which declines continuation).
+                    await Click(A, 0_800, token).ConfigureAwait(false);
+                    lastAdvanceMs = sw.ElapsedMilliseconds;
+                }
+
+                await Task.Delay(1_000, token).ConfigureAwait(false);
+                continue;
+            }
+
+            await Task.Delay(0_500, token).ConfigureAwait(false);
+        }
+
+        if (!swapped)
+        {
+            var curHeader = await SwitchConnection.ReadBytesAbsoluteAsync(BoxStartOffset, 8, token).ConfigureAwait(false);
+            swapped = (curHeader.Length == oldHeader.Length && !curHeader.AsSpan().SequenceEqual(oldHeader))
+                || await GetSurpriseTradeState(token).ConfigureAwait(false) == SurpriseTradeState.Completed;
+        }
+
+        if (swapped)
+        {
+            Log("Surprise Trade completed, but continuation prompt was not detected in time; recovering.");
+            return (true, false);
+        }
+
+        Log("Timed out waiting for Surprise Trade completion; recovering.");
+        return (false, false);
+    }
+
     private async Task HandleAbortedTrade(PokeTradeDetail<PK9> detail, PokeRoutineType type, uint priority, PokeTradeResult result)
     {
         detail.IsProcessing = false;
@@ -233,7 +647,15 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
                 return PokeTradeResult.RecoverStart;
             }
         }
-        else if (StartFromOverworld && !await ConnectAndEnterPortal(token).ConfigureAwait(false))
+        else if (StartFromOverworld)
+        {
+            if (!await ConnectAndEnterPortal(token).ConfigureAwait(false))
+            {
+                await RecoverToOverworld(token).ConfigureAwait(false);
+                return PokeTradeResult.RecoverStart;
+            }
+        }
+        else if (!await NavigatePokePortalTo(PokePortalMenuOption.LinkTrade, token).ConfigureAwait(false))
         {
             await RecoverToOverworld(token).ConfigureAwait(false);
             return PokeTradeResult.RecoverStart;
@@ -563,6 +985,8 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
                 await Click(A, 1_000, token).ConfigureAwait(false);
         }
 
+        XMenuCursorOnPortal = false;
+
         // We didn't make it for some reason.
         if (!await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false))
         {
@@ -574,6 +998,7 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
         // Force the bot to go through all the motions again on its first pass.
         StartFromOverworld = true;
         LastTradeDistributionFixed = false;
+        InitialCompleted = false;
         return true;
     }
 
@@ -617,9 +1042,9 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
         return false;
     }
 
-    // Should be used from the overworld. Opens X menu, attempts to connect online, and enters the Portal.
-    // The cursor should be positioned over Link Trade.
-    private async Task<bool> ConnectAndEnterPortal(CancellationToken token)
+    // Should be used from the overworld. Opens X menu, attempts to connect online, enters the Portal,
+    // and navigates the Poké Portal menu cursor to the requested option.
+    private async Task<bool> ConnectAndEnterPortal(CancellationToken token, PokePortalMenuOption target = PokePortalMenuOption.LinkTrade, bool xMenuAlreadyOnPortal = false)
     {
         if (!await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false))
             await RecoverToOverworld(token).ConfigureAwait(false);
@@ -637,26 +1062,29 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
             await Click(B, 2_000, token).ConfigureAwait(false);
         }
 
-        // Scroll to the bottom of the Main Menu, so we don't need to care if Picnic is unlocked.
-        await Click(DRIGHT, 0_300, token).ConfigureAwait(false);
-        await PressAndHold(DDOWN, 1_000, 1_000, token).ConfigureAwait(false);
-        await Click(DUP, 0_200, token).ConfigureAwait(false);
-        await Click(DUP, 0_200, token).ConfigureAwait(false);
-        await Click(DUP, 0_200, token).ConfigureAwait(false);
+        if (!xMenuAlreadyOnPortal)
+        {
+            // Scroll to the bottom of the Main Menu, so we don't need to care if Picnic is unlocked.
+            await Click(DRIGHT, 0_300, token).ConfigureAwait(false);
+            await PressAndHold(DDOWN, 1_000, 1_000, token).ConfigureAwait(false);
+            await Click(DUP, 0_200, token).ConfigureAwait(false);
+            await Click(DUP, 0_200, token).ConfigureAwait(false);
+            await Click(DUP, 0_200, token).ConfigureAwait(false);
+        }
         await Click(A, 1_000, token).ConfigureAwait(false);
 
-        return await SetUpPortalCursor(token).ConfigureAwait(false);
+        return await SetUpPortalCursor(token, target).ConfigureAwait(false);
     }
 
-    // Waits for the Portal to load (slow) and then moves the cursor down to Link Trade.
-    private async Task<bool> SetUpPortalCursor(CancellationToken token)
+    // Waits for the Portal to load (slow), connects online if needed, and navigates the cursor to target.
+    private async Task<bool> SetUpPortalCursor(CancellationToken token, PokePortalMenuOption target = PokePortalMenuOption.LinkTrade)
     {
         // Wait for the portal to load.
         var attempts = 0;
         while (!await IsInPokePortal(PortalOffset, token).ConfigureAwait(false))
         {
             await Task.Delay(0_500, token).ConfigureAwait(false);
-            if (++attempts > 20)
+            if (++attempts > 30)
             {
                 Log("Failed to load the Poké Portal.");
                 return false;
@@ -665,25 +1093,53 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
         await Task.Delay(2_000 + Hub.Config.Timings.ExtraTimeLoadPortal, token).ConfigureAwait(false);
 
         // Connect online if not already.
-        if (!await ConnectToOnline(Hub.Config, token).ConfigureAwait(false))
+        bool wasOnline = await IsConnectedOnline(ConnectedOffset, token).ConfigureAwait(false);
+        if (!wasOnline && !await ConnectToOnline(Hub.Config, token).ConfigureAwait(false))
         {
             Log("Failed to connect to online.");
             return false; // Failed, either due to connection or softban.
         }
 
         // Handle the news popping up.
-        if (await IsNewsShowing(token).ConfigureAwait(false))
+        if ((!wasOnline && await IsNewsShowing(token).ConfigureAwait(false)) || (wasOnline && await SwitchConnection.IsProgramRunning(LibAppletWeID, token).ConfigureAwait(false)))
         {
             Log("News detected, will close once it's loaded!");
             await Task.Delay(5_000, token).ConfigureAwait(false);
             await Click(B, 2_000 + Hub.Config.Timings.ExtraTimeLoadPortal, token).ConfigureAwait(false);
         }
 
-        Log("Adjusting the cursor in the Portal.");
-        // Move down to Link Trade.
-        await Click(DDOWN, 0_300, token).ConfigureAwait(false);
-        await Click(DDOWN, 0_300, token).ConfigureAwait(false);
+        if (!await NavigatePokePortalTo(target, token).ConfigureAwait(false))
+        {
+            Log($"Failed to position Poké Portal cursor on {target}.");
+            return false;
+        }
         return true;
+    }
+
+    private async Task<bool> NavigatePokePortalTo(PokePortalMenuOption target, CancellationToken token)
+    {
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            var current = await GetPokePortalSelection(token).ConfigureAwait(false);
+            if (current == target)
+                return true;
+
+            if (current == PokePortalMenuOption.None)
+            {
+                await Task.Delay(0_500, token).ConfigureAwait(false);
+                continue;
+            }
+
+            int delta = (int)target - (int)current;
+            var btn = delta > 0 ? DDOWN : DUP;
+            int steps = Math.Abs(delta);
+            for (int i = 0; i < steps; i++)
+                await Click(btn, 0_300, token).ConfigureAwait(false);
+
+            await Task.Delay(0_250, token).ConfigureAwait(false);
+        }
+
+        return await GetPokePortalSelection(token).ConfigureAwait(false) == target;
     }
 
     // Connects online if not already. Assumes the user to be in the X menu to avoid a news screen.
@@ -799,6 +1255,8 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
 
     private async Task RestartGameSV(CancellationToken token)
     {
+        InitialCompleted = false;
+        XMenuCursorOnPortal = false;
         await ReOpenGame(Hub.Config, token).ConfigureAwait(false);
         await InitializeSessionOffsets(token).ConfigureAwait(false);
     }
