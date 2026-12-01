@@ -1,7 +1,20 @@
+using System.Collections.Concurrent;
 using PKHeX.Core;
 using SysBot.Base;
 
 namespace SysBot.Pokemon;
+
+public static class PokeBotRunnerRegistry
+{
+    private static readonly ConcurrentDictionary<IPokeBotRunner, byte> Runners = new(ReferenceEqualityComparer.Instance);
+
+    public static void Register(IPokeBotRunner runner) => Runners.TryAdd(runner, 0);
+
+    public static void Unregister(IPokeBotRunner runner) => Runners.TryRemove(runner, out _);
+
+    public static IReadOnlyList<IPokeBotRunner> GetAll() =>
+        Runners.Keys.OrderBy(r => r.ProfileName, StringComparer.OrdinalIgnoreCase).ToList();
+}
 
 public interface IPokeBotRunner
 {
@@ -10,9 +23,12 @@ public interface IPokeBotRunner
     string ProfileName { get; set; }
     bool RunOnce { get; }
     bool IsRunning { get; }
+    IReadOnlyList<BotSource<PokeBotState>> Bots { get; }
 
     void StartAll();
     void StopAll();
+    void PauseAll();
+    void ResumeAll();
     void InitializeStart();
 
     void Add(PokeRoutineExecutorBase newbot);
@@ -47,6 +63,7 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
 
     public override void Add(RoutineExecutor<PokeBotState> bot)
     {
+        PokeBotRunnerRegistry.Register(this);
         bot.LogProfileTag = ProfileName;
         base.Add(bot);
         if (bot is PokeRoutineExecutorBase b && b.Config.InitialRoutine.IsTradeBot())
@@ -71,6 +88,7 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
 
     public override void InitializeStart()
     {
+        PokeBotRunnerRegistry.Register(this);
         if (RunOnce)
             return;
 
@@ -143,6 +161,7 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
             LogUtil.LogError("Nothing found in Giveaway pool.");
     }
 
+    IReadOnlyList<BotSource<PokeBotState>> IPokeBotRunner.Bots => Bots;
     public PokeRoutineExecutorBase CreateBotFromConfig(PokeBotState cfg) => Factory.CreateBot(Hub, cfg);
     public BotSource<PokeBotState>? GetBot(PokeBotState state) => base.GetBot(state);
     void IPokeBotRunner.Remove(IConsoleBotConfig state, bool callStop) => Remove(state, callStop);
