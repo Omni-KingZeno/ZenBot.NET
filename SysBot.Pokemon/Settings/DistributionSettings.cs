@@ -15,6 +15,9 @@ public class DistributionSettings : ISynchronizationSetting
     [Category(Distribute), Description("When enabled, idle LinkTrade bots will randomly distribute PKM files from the DistributeFolder.")]
     public bool DistributeWhileIdle { get; set; } = true;
 
+    [Category(Distribute), Description("[SV/SWSH] When enabled, idle trade bots will perform Surprise Trades from the SurpriseTradeFolder when the trade queue is empty (takes priority over DistributeWhileIdle while eligible Surprise Trade Pokémon are available).")]
+    public bool SurpriseTradeWhileIdle { get; set; }
+
     [Category(Distribute), Description("When DistributeWhileIdle is enabled, idle LinkTrade bots will randomly distribute Pokémon based on the selected type.")]
     public DistributionType DistributionType { get; set; } = DistributionType.LocalFiles;
 

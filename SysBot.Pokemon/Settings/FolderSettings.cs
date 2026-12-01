@@ -17,6 +17,9 @@ public class FolderSettings : IDumper
     [Category(Files), Description("Source folder: where PKM files for giveaways are selected from.")]
     public string GiveawayFolder { get; set; } = string.Empty;
 
+    [Category(Files), Description("Source folder: where PKM files to Surprise Trade are selected from.")]
+    public string SurpriseTradeFolder { get; set; } = string.Empty;
+
     [Category(Files), Description("Destination folder: where all received PKM files are dumped to.")]
     public string DumpFolder { get; set; } = string.Empty;
 
@@ -34,5 +37,9 @@ public class FolderSettings : IDumper
         var giveaway = Path.Combine(path, "giveaway");
         Directory.CreateDirectory(giveaway);
         GiveawayFolder = giveaway;
+
+        var surprise = Path.Combine(path, "surprise");
+        Directory.CreateDirectory(surprise);
+        SurpriseTradeFolder = surprise;
     }
 }

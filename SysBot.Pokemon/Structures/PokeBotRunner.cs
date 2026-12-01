@@ -149,6 +149,10 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
         if (!Directory.Exists(gaPath))
             LogUtil.LogError("The Giveaway folder was not found. Please verify that it exists!");
 
+        var stPath = Hub.Config.Folder.SurpriseTradeFolder;
+        if (!string.IsNullOrWhiteSpace(stPath) && !Directory.Exists(stPath))
+            LogUtil.LogError("The Surprise Trade folder was not found. Please verify that it exists!");
+
         path = Hub.Config.Folder.DumpFolder;
         if (Hub.Config.Folder.Dump && !Directory.Exists(path))
             LogUtil.LogError("The program is configured to dump files, but the dump folder was not found. Please verify that it exists!");
@@ -159,6 +163,9 @@ public abstract class PokeBotRunner<T>(PokeTradeHub<T> hub, BotFactory<T> Factor
         var GApool = Hub.Giveaway.Pool;
         if (!GApool.Reload(Hub.Config.Folder.GiveawayFolder))
             LogUtil.LogError("Nothing found in Giveaway pool.");
+        var surprisePool = Hub.Surprise.Pool;
+        if (!string.IsNullOrWhiteSpace(stPath) && !surprisePool.Reload(stPath))
+            LogUtil.LogInfo("Nothing found in Surprise Trade pool.", nameof(SurprisePool<T>));
     }
 
     IReadOnlyList<BotSource<PokeBotState>> IPokeBotRunner.Bots => Bots;

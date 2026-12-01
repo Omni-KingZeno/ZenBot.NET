@@ -32,6 +32,7 @@ public static class ProfileHubVisibility
             return propertyName switch
             {
                 nameof(DistributionSettings.LGPETradeCode) => mode == GameMode.LGPE,
+                nameof(DistributionSettings.SurpriseTradeWhileIdle) => mode is GameMode.SV or GameMode.SWSH,
                 nameof(DistributionSettings.TradeCode)
                     or nameof(DistributionSettings.LedySpecies)
                     or nameof(DistributionSettings.LedyQuitIfNoMatch) => mode != GameMode.LGPE,

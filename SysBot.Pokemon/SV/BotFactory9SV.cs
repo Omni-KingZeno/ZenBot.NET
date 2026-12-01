@@ -10,6 +10,7 @@ public sealed class BotFactory9SV : BotFactory<PK9>
             or PokeRoutineType.LinkTrade
             or PokeRoutineType.Clone
             or PokeRoutineType.Dump
+            or PokeRoutineType.SurpriseTrade
             => new PokeTradeBotSV(Hub, cfg),
 
         PokeRoutineType.RemoteControl => new RemoteControlBotSV(cfg),
@@ -23,6 +24,7 @@ public sealed class BotFactory9SV : BotFactory<PK9>
             or PokeRoutineType.LinkTrade
             or PokeRoutineType.Clone
             or PokeRoutineType.Dump
+            or PokeRoutineType.SurpriseTrade
             => true,
 
         PokeRoutineType.RemoteControl => true,
