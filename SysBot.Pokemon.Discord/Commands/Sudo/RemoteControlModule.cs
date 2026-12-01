@@ -105,6 +105,24 @@ public class RemoteControlModule<T> : ModuleBase<SocketCommandContext> where T :
         return SetScreen(false, BotIpHelper<T>.Get(SysCord<T>.Runner));
     }
 
+    [Command("allScrOn")]
+    [Alias("allScreenOn", "setAllScreenOn")]
+    [Summary("Turns the screen on for all configured bots.")]
+    [RequireSudo]
+    public Task SetAllScreenOnAsync()
+    {
+        return SetScreenAll(true);
+    }
+
+    [Command("allScrOff")]
+    [Alias("allScreenOff", "setAllScreenOff")]
+    [Summary("Turns the screen off for all configured bots.")]
+    [RequireSudo]
+    public Task SetAllScreenOffAsync()
+    {
+        return SetScreenAll(false);
+    }
+
     private async Task SetScreen(bool on, string ip)
     {
         var bot = GetBot(ip);
@@ -114,10 +132,49 @@ public class RemoteControlModule<T> : ModuleBase<SocketCommandContext> where T :
             return;
         }
 
+        await SendScreenStateAsync(bot, on, CancellationToken.None).ConfigureAwait(false);
+        await ReplyAsync("Screen state set to: " + (on ? "On" : "Off")).ConfigureAwait(false);
+    }
+
+    private async Task SetScreenAll(bool on)
+    {
+        var bots = SysCord<T>.Runner.Bots;
+        if (bots.Count == 0)
+        {
+            await ReplyAsync("No bots configured.").ConfigureAwait(false);
+            return;
+        }
+
+        int succeeded = 0;
+        List<string> failed = [];
+        foreach (var bot in bots)
+        {
+            var b = bot.Bot;
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await SendScreenStateAsync(bot, on, cts.Token).ConfigureAwait(false);
+                succeeded++;
+            }
+            catch
+            {
+                failed.Add($"{b.Config.Connection.IP} ({b.Connection.Label})");
+            }
+        }
+
+        var state = on ? "On" : "Off";
+        var msg = $"Screen state set to {state} for all bots ({succeeded}/{bots.Count}).";
+        if (failed.Count > 0)
+            msg += $" Failed: {string.Join(", ", failed)}";
+
+        await ReplyAsync(msg).ConfigureAwait(false);
+    }
+
+    private static ValueTask<int> SendScreenStateAsync(BotSource<PokeBotState> bot, bool on, CancellationToken token)
+    {
         var b = bot.Bot;
         var crlf = b is SwitchRoutineExecutor<PokeBotState> { UseCRLF: true };
-        await b.Connection.SendAsync(SwitchCommand.SetScreen(on ? ScreenState.On : ScreenState.Off, crlf), CancellationToken.None).ConfigureAwait(false);
-        await ReplyAsync("Screen state set to: " + (on ? "On" : "Off")).ConfigureAwait(false);
+        return b.Connection.SendAsync(SwitchCommand.SetScreen(on ? ScreenState.On : ScreenState.Off, crlf), token);
     }
 
     private static BotSource<PokeBotState>? GetBot(string ip)

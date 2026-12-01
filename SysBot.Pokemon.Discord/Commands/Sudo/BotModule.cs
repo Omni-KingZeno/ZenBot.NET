@@ -190,4 +190,102 @@ public class BotModule<T> : ModuleBase<SocketCommandContext> where T : PKM, new(
         var embed = new EmbedBuilder { ImageUrl = $"attachment://{img}", Color = Color.Purple }.WithFooter(new EmbedFooterBuilder { Text = $"Captured image from bot at address {bot.Bot.Config.Connection.IP}." });
         await Context.Channel.SendFileAsync(ms, img, "", embed: embed.Build());
     }
+
+    [Command("botStartAll")]
+    [Summary("Starts all configured bots.")]
+    [RequireSudo]
+    public async Task StartAllBotsAsync()
+    {
+        var bots = SysCord<T>.Runner.Bots;
+        if (bots.Count == 0)
+        {
+            await ReplyAsync("No bots configured.").ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var bot in bots)
+            bot.Start();
+
+        await Context.Channel.EchoAndReply($"All bots ({bots.Count}) have been commanded to Start.").ConfigureAwait(false);
+    }
+
+    [Command("botStopAll")]
+    [Summary("Stops all configured bots.")]
+    [RequireSudo]
+    public async Task StopAllBotsAsync()
+    {
+        var bots = SysCord<T>.Runner.Bots;
+        if (bots.Count == 0)
+        {
+            await ReplyAsync("No bots configured.").ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var bot in bots)
+            bot.Stop();
+
+        await Context.Channel.EchoAndReply($"All bots ({bots.Count}) have been commanded to Stop.").ConfigureAwait(false);
+    }
+
+    [Command("botRestartAll")]
+    [Summary("Restarts all configured bots.")]
+    [RequireSudo]
+    public async Task RestartAllBotsAsync()
+    {
+        var bots = SysCord<T>.Runner.Bots;
+        if (bots.Count == 0)
+        {
+            await ReplyAsync("No bots configured.").ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var bot in bots)
+        {
+            bot.Bot.Connection.Reset();
+            bot.Start();
+        }
+
+        await Context.Channel.EchoAndReply($"All bots ({bots.Count}) have been commanded to Restart.").ConfigureAwait(false);
+    }
+
+    [Command("peekAll")]
+    [Summary("Takes and sends a screenshot from every configured bot.")]
+    [RequireSudo]
+    public async Task PeekAllAsync()
+    {
+        var bots = SysCord<T>.Runner.Bots;
+        if (bots.Count == 0)
+        {
+            await ReplyAsync("No bots available to take a screenshot.").ConfigureAwait(false);
+            return;
+        }
+
+        const string img = "cap.jpg";
+        foreach (var bot in bots)
+        {
+            var ip = bot.Bot.Config.Connection.IP;
+            var label = bot.Bot.Connection.Label;
+            byte[] bytes;
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                bytes = await bot.Bot.Connection.PixelPeek(cts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                bytes = [];
+            }
+
+            if (bytes.Length <= 1)
+            {
+                await ReplyAsync($"Failed to take a screenshot for bot at {ip} ({label}). Is the bot connected?").ConfigureAwait(false);
+                continue;
+            }
+
+            using var ms = new MemoryStream(bytes);
+            var embed = new EmbedBuilder { ImageUrl = $"attachment://{img}", Color = Color.Purple }
+                .WithFooter(new EmbedFooterBuilder { Text = $"Captured image from bot at address {ip} ({label})." });
+            await Context.Channel.SendFileAsync(ms, img, "", embed: embed.Build()).ConfigureAwait(false);
+        }
+    }
 }
