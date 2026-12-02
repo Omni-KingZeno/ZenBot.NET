@@ -49,6 +49,7 @@ public static class AutoLegalityWrapper
 
         settings.Handler.CheckActiveHandler = false;
         settings.WordFilter.CheckWordFilter = cfg.CheckWordFilter;
+        cfg.SyncAllowedOTNicknames();
 
         // We need all the encounter types present, so add the missing ones at the end.
         var missing = EncounterPriority.Except(cfg.PrioritizeEncounters);

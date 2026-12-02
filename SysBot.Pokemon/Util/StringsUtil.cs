@@ -8,6 +8,38 @@ public static class StringsUtil
 
     private static readonly string[] TLD = ["tv", "gg", "yt"];
     private static readonly string[] TLD2 = ["com", "org", "net"];
+    private static volatile string[] AllowedStrings = [];
+
+    public static string[] SetAllowedStrings(IEnumerable<string>? values)
+    {
+        if (values is null)
+        {
+            AllowedStrings = [];
+            return [];
+        }
+
+        var normalized = values
+            .Where(static s => !string.IsNullOrWhiteSpace(s))
+            .Select(static s => s.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        AllowedStrings = normalized;
+        return normalized;
+    }
+
+    public static bool IsAllowedString(ReadOnlySpan<char> text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.IsEmpty)
+            return false;
+
+        foreach (var entry in AllowedStrings)
+        {
+            if (trimmed.Equals(entry, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// Remove all non-alphanumeric characters, convert wide chars to narrow, and converts the final string to lowercase.
@@ -46,6 +78,9 @@ public static class StringsUtil
     /// <returns>True if spam, false if natural.</returns>
     public static bool IsSpammyString(ReadOnlySpan<char> text)
     {
+        if (IsAllowedString(text))
+            return false;
+
         if (text.IndexOfAny(adBadList) >= 0)
             return true;
 

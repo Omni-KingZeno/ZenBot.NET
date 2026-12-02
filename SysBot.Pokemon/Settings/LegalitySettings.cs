@@ -7,6 +7,8 @@ namespace SysBot.Pokemon;
 public class LegalitySettings
 {
     private string DefaultTrainerName = "SysBot";
+    private string? PendingTrainerName;
+    private List<AllowedOTNickname> _allowedOTNicknames = [];
     private const string Generate = nameof(Generate);
     private const string Misc = nameof(Misc);
     public override string ToString() => "Legality Generating Settings";
@@ -25,7 +27,14 @@ public class LegalitySettings
         set
         {
             if (!StringsUtil.IsSpammyString(value))
+            {
                 DefaultTrainerName = value;
+                PendingTrainerName = null;
+            }
+            else
+            {
+                PendingTrainerName = value;
+            }
         }
     }
 
@@ -92,4 +101,39 @@ public class LegalitySettings
 
     [Category(Misc), Description("Checks player given Nicknames and Trainer Names for profanity. Bad words will be flagged using the appropriate console's lists.")]
     public bool CheckWordFilter { get; set; } = false;
+
+    [Category(Misc), Description("OT names and Nicknames allowed to bypass the spammy string check.")]
+    public List<AllowedOTNickname> AllowedOTNicknames
+    {
+        get => _allowedOTNicknames;
+        set
+        {
+            _allowedOTNicknames = value ?? [];
+            SyncAllowedOTNicknames();
+        }
+    }
+
+    public void SyncAllowedOTNicknames()
+    {
+        StringsUtil.SetAllowedStrings(_allowedOTNicknames.Select(static x => x.Name));
+        if (PendingTrainerName is not null && !StringsUtil.IsSpammyString(PendingTrainerName))
+        {
+            DefaultTrainerName = PendingTrainerName;
+            PendingTrainerName = null;
+        }
+    }
+}
+
+[TypeConverter(typeof(ExpandableObjectConverter))]
+public class AllowedOTNickname
+{
+    [Description("OT name or Nickname allowed to bypass the spammy string check (case-insensitive).")]
+    public string Name { get; set; } = string.Empty;
+
+    [Description("Optional note for this entry.")]
+    public string Comment { get; set; } = string.Empty;
+
+    public override string ToString() => string.IsNullOrWhiteSpace(Comment)
+        ? (string.IsNullOrWhiteSpace(Name) ? "(Empty)" : Name)
+        : $"{Name} // {Comment}";
 }

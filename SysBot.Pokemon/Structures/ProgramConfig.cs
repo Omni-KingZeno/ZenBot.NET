@@ -186,6 +186,7 @@ public class ProgramConfig : BotList<PokeBotState>
 
         // Shared by reference so runtime edits/commands apply to all profiles.
         target.Legality = Hub.Legality;
+        Hub.Legality.SyncAllowedOTNicknames();
         target.Folder = Hub.Folder;
         target.TradeAbuse = Hub.TradeAbuse;
         target.Twitch = Hub.Twitch;

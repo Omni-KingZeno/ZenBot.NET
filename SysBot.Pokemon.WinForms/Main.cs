@@ -352,6 +352,7 @@ public sealed partial class Main : Form
         InitializeHubGridContextMenu();
         PG_Hub.PropertyValueChanged += (_, _) =>
         {
+            Config.Hub.Legality.SyncAllowedOTNicknames();
             foreach (var runner in Runners.Values)
                 Config.SyncHubConfig(runner.Config, runner.ProfileName);
         };
