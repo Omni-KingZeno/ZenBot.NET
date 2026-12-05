@@ -72,7 +72,11 @@ public static class TwitchCommandsHelper<T> where T : PKM, new()
                     }
                 }
 
-                var reason = result == LegalizationResult.Timeout ? "Set took too long to generate." : "Unable to legalize the Pokémon.";
+                var reason = result == LegalizationResult.Timeout
+                    ? "Set took too long to generate."
+                    : AutoLegalityWrapper.TryGetUnavailableOrNonNativeReason(template, sav, out var unavailableReason, TwitchBot<T>.Info.Hub.Config.Trade.DisallowNonNatives)
+                        ? unavailableReason
+                        : "Unable to legalize the Pokémon.";
                 message = $"Skipping trade, @{username}: {reason}";
             }
             catch (Exception ex)

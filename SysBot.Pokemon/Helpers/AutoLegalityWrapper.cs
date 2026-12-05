@@ -191,7 +191,98 @@ public static class AutoLegalityWrapper
         return result.Created;
     }
 
-    public static string GetLegalizationHint(IBattleTemplate set, ITrainerInfo sav, PKM pk) => set.SetAnalysis(sav, pk);
+    public static string GetLegalizationHint(IBattleTemplate set, ITrainerInfo sav, PKM pk, bool disallowNonNatives = false)
+    {
+        if (TryGetUnavailableOrNonNativeReason(set, sav, out var reason, disallowNonNatives))
+            return reason;
+
+        return set.SetAnalysis(sav, pk);
+    }
+
+    public static bool TryGetUnavailableOrNonNativeReason(IBattleTemplate set, ITrainerInfo sav, out string reason, bool disallowNonNatives = false)
+    {
+        reason = string.Empty;
+        if (set.Species == 0)
+            return false;
+
+        var strings = GameInfo.Strings;
+        var speciesName = set.Species < strings.Species.Count ? strings.Species[set.Species] : set.Species.ToString();
+        var personal = GameData.GetPersonal(sav.Version);
+
+        if (!personal.IsSpeciesInGame(set.Species))
+        {
+            reason = string.Format(BattleTemplateLegality.SPECIES_UNAVAILABLE, speciesName);
+            return true;
+        }
+
+        if (!personal.IsPresentInGame(set.Species, set.Form))
+        {
+            var formName = ShowdownParsing.GetStringFromForm(set.Form, strings, set.Species, sav.Context);
+            if (string.IsNullOrEmpty(formName))
+                formName = set.Form.ToString();
+            reason = string.Format(BattleTemplateLegality.SPECIES_UNAVAILABLE_FORM, speciesName, formName);
+            return true;
+        }
+
+        bool nativeOnly = disallowNonNatives
+            || APILegality.GameVersionPriority == GameVersionPriorityType.NativeOnly
+            || !APILegality.AllowHOME;
+
+        if (nativeOnly && !HasNativeEncounter(sav, set.Species, set.Form))
+        {
+            var displayName = FormatSpeciesFormName(set.Species, set.Form, sav.Context, strings, speciesName);
+            var currentGame = GetGameName(sav);
+            reason = $"{displayName} cannot be obtained natively in {currentGame}.";
+            return true;
+        }
+
+        return false;
+    }
+
+    public static bool HasNativeEncounter(ITrainerInfo sav, ushort species, byte form)
+    {
+        var nativeVersions = GetNativeVersions(sav);
+        if (nativeVersions.Length == 0)
+            return false;
+
+        var blank = EntityBlank.GetBlank(sav);
+        blank.Species = species;
+        blank.Form = form;
+        blank.Gender = blank.GetSaneGender();
+        return EncounterMovesetGenerator.GenerateEncounters(blank, ReadOnlyMemory<ushort>.Empty, nativeVersions).Any();
+    }
+
+    private static GameVersion[] GetNativeVersions(ITrainerInfo sav) => sav.Context switch
+    {
+        EntityContext.Gen7b => [GameVersion.GP, GameVersion.GE],
+        EntityContext.Gen8  => [GameVersion.SW, GameVersion.SH],
+        EntityContext.Gen8b => [GameVersion.BD, GameVersion.SP],
+        EntityContext.Gen8a => [GameVersion.PLA],
+        EntityContext.Gen9  => [GameVersion.SL, GameVersion.VL],
+        EntityContext.Gen9a => [GameVersion.ZA],
+        _ => [.. GameUtil.GetVersionsInGeneration(sav.Context, sav.Version)
+            .Where(v => v.Context == sav.Context && v is not (GameVersion.GO or GameVersion.CP))],
+    };
+
+    private static string GetGameName(ITrainerInfo sav) => sav.Context switch
+    {
+        EntityContext.Gen7b => nameof(ProgramMode.LGPE),
+        EntityContext.Gen8  => nameof(ProgramMode.SWSH),
+        EntityContext.Gen8b => nameof(ProgramMode.BDSP),
+        EntityContext.Gen8a => nameof(ProgramMode.LA),
+        EntityContext.Gen9  => nameof(ProgramMode.SV),
+        EntityContext.Gen9a => nameof(ProgramMode.LZA),
+        _ => "this game",
+    };
+
+    private static string FormatSpeciesFormName(ushort species, byte form, EntityContext context, GameStrings strings, string speciesName)
+    {
+        if (form == 0)
+            return speciesName;
+
+        var formName = ShowdownParsing.GetStringFromForm(form, strings, species, context);
+        return string.IsNullOrEmpty(formName) ? speciesName : $"{speciesName}-{formName}";
+    }
     public static PKM LegalizePokemon(this PKM pk) => pk.Legalize();
     public static IBattleTemplate GetTemplate(ShowdownSet set) => new RegenTemplate(set);
 }
