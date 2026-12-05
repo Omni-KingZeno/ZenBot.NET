@@ -260,7 +260,7 @@ public class TradeModule<T> : ModuleBase<SocketCommandContext> where T : PKM, ne
                 };
                 var imsg = $"Oops! {reason}";
                 if (result == LegalizationResult.Failed)
-                    imsg += $"\n{AutoLegalityWrapper.GetLegalizationHint(template, sav, pkm)}";
+                    imsg += $"\n{AutoLegalityWrapper.GetLegalizationHint(template, sav, pkm, Info.Hub.Config.Trade.DisallowNonNatives)}";
                 await ReplyAsync(imsg).ConfigureAwait(false);
                 return;
             }
