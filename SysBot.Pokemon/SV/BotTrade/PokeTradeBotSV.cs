@@ -528,12 +528,35 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
         return false;
     }
 
+    private async Task<bool> DismissErrorDialog(CancellationToken token)
+    {
+        bool dismissed = false;
+        for (int i = 0; i < 5 && await IsErrorDialogShowing(token).ConfigureAwait(false); i++)
+        {
+            Log("System error dialog detected, dismissing...");
+            await Click(A, 1_000, token).ConfigureAwait(false);
+            dismissed = true;
+        }
+        if (dismissed)
+            await Task.Delay(0_500, token).ConfigureAwait(false);
+        return dismissed;
+    }
+
     // If we can't manually recover to overworld, reset the game.
     // Try to avoid pressing A which can put us back in the portal with the long load time.
     private async Task<bool> RecoverToOverworld(CancellationToken token)
     {
+        bool dismissedError = await DismissErrorDialog(token).ConfigureAwait(false);
         if (await IsOnOverworld(OverworldOffset, token).ConfigureAwait(false))
+        {
+            if (dismissedError)
+            {
+                StartFromOverworld = true;
+                LastTradeDistributionFixed = false;
+                InitialCompleted = false;
+            }
             return true;
+        }
 
         Log("Attempting to recover to overworld.");
         var attempts = 0;
@@ -574,6 +597,9 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
     // Rather than resetting to overworld, try to reset out of portal and immediately go back in.
     private async Task<bool> RecoverToPortal(CancellationToken token)
     {
+        if (await DismissErrorDialog(token).ConfigureAwait(false))
+            return false;
+
         Log("Reorienting to Poké Portal.");
         var attempts = 0;
         while (await IsInPokePortal(PortalOffset, token).ConfigureAwait(false))
