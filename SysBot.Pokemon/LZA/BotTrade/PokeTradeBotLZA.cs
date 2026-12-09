@@ -227,6 +227,12 @@ public class PokeTradeBotLZA(PokeTradeHub<PA9> Hub, PokeBotState Config) : PokeR
         await poke.TradeInitialize(this).ConfigureAwait(false);
         Hub.Config.Stream.EndEnterCode(this);
 
+        if (await DismissErrorDialog(token).ConfigureAwait(false))
+        {
+            await ResetToOverworld(token).ConfigureAwait(false);
+            StartFromOverworld = true;
+        }
+
         // If we're expected to be on the overworld and we aren't, recover there.
         if (StartFromOverworld && !await IsOnOverworld(token).ConfigureAwait(false))
             await ResetToOverworld(token).ConfigureAwait(false);
@@ -522,8 +528,13 @@ public class PokeTradeBotLZA(PokeTradeHub<PA9> Hub, PokeBotState Config) : PokeR
     // Generally used for recovery if we can't make it to Link Play for some reason.
     private async Task ResetToOverworld(CancellationToken token)
     {
+        bool dismissedError = await DismissErrorDialog(token).ConfigureAwait(false);
         if (await IsOnOverworld(token).ConfigureAwait(false))
+        {
+            if (dismissedError)
+                StartFromOverworld = true;
             return;
+        }
 
         Log("Resetting to the overworld...");
         // If we're in the Box or searching for a Link Trade, we need to use the BAB approach, otherwise we can just mash B.

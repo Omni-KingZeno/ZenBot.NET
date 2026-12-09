@@ -22,5 +22,4 @@ public class PokeDataOffsetsSV
 
     public const int BoxFormatSlotSize = 0x158;
     public const ulong LibAppletWeID = 0x0100000000001043; // One of the process IDs for the news.
-    public const ulong LibAppletErrorID = 0x0100000000001005; // System error dialog applet (e.g., communication error).
 }
