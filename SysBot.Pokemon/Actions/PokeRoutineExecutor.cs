@@ -160,6 +160,24 @@ public abstract class PokeRoutineExecutor<T>(IConsoleBotManaged<IConsoleConnecti
         }
     }
 
+    public const ulong LibAppletErrorID = 0x0100000000001005; // System error dialog applet (e.g., communication error).
+
+    public Task<bool> IsErrorDialogShowing(CancellationToken token) => SwitchConnection.IsProgramRunning(LibAppletErrorID, token);
+
+    public async Task<bool> DismissErrorDialog(CancellationToken token)
+    {
+        bool dismissed = false;
+        for (int i = 0; i < 5 && await IsErrorDialogShowing(token).ConfigureAwait(false); i++)
+        {
+            Log("System error dialog detected, dismissing...");
+            await Click(A, 1_000, token).ConfigureAwait(false);
+            dismissed = true;
+        }
+        if (dismissed)
+            await Task.Delay(0_500, token).ConfigureAwait(false);
+        return dismissed;
+    }
+
     protected async Task<PokeTradeResult> CheckPartnerReputation(PokeRoutineExecutor<T> bot, PokeTradeDetail<T> poke, ulong TrainerNID, string TrainerName,
         TradeAbuseSettings AbuseSettings, CancellationToken token)
     {

@@ -217,9 +217,6 @@ public abstract class PokeRoutineExecutor9SV(PokeBotState Config) : PokeRoutineE
         return !await IsErrorDialogShowing(token).ConfigureAwait(false);
     }
 
-    public Task<bool> IsErrorDialogShowing(CancellationToken token)
-        => SwitchConnection.IsProgramRunning(LibAppletErrorID, token);
-
     public async Task<ulong> GetTradePartnerNID(ulong offset, CancellationToken token)
     {
         var data = await SwitchConnection.ReadBytesAbsoluteAsync(offset, 8, token).ConfigureAwait(false);
