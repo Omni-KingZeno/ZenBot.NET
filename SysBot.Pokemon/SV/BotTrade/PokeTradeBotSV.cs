@@ -539,7 +539,6 @@ public class PokeTradeBotSV(PokeTradeHub<PK9> Hub, PokeBotState Config) : PokeRo
             {
                 StartFromOverworld = true;
                 LastTradeDistributionFixed = false;
-                InitialCompleted = false;
             }
             return true;
         }
