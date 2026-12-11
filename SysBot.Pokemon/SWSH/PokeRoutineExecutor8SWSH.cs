@@ -232,19 +232,8 @@ public abstract class PokeRoutineExecutor8SWSH(PokeBotState Config) : PokeRoutin
     public async Task StartGame(PokeTradeHubConfig config, CancellationToken token)
     {
         var timing = config.Timings;
-        // Open game.
-        await Click(A, 1_000 + timing.ExtraTimeLoadProfile, token).ConfigureAwait(false);
-
-        // Menus here can go in the order: Update Prompt -> Profile -> Starts Game
-        // The user can optionally turn on the setting if they know of a breaking system update incoming.
-        if (timing.AvoidSystemUpdate)
-        {
-            await Task.Delay(1_000, token).ConfigureAwait(false); // Reduce the chance of misclicking here.
-            await Click(DUP, 0_600, token).ConfigureAwait(false);
-            await Click(A, 1_000 + timing.ExtraTimeLoadProfile, token).ConfigureAwait(false);
-        }
-
-        await Click(A, 0_600, token).ConfigureAwait(false);
+        // Open game, declining the system update prompt and picking the profile if they show up.
+        await LaunchGameFromHome(timing, token).ConfigureAwait(false);
 
         Log("Restarting the game!");
 
@@ -260,8 +249,7 @@ public abstract class PokeRoutineExecutor8SWSH(PokeBotState Config) : PokeRoutin
             await Task.Delay(0_200, token).ConfigureAwait(false);
             timer -= 0_250;
             // We haven't made it back to overworld after a minute, so press A every 6 seconds hoping to restart the game.
-            // Don't risk it if hub is set to avoid updates.
-            if (timer <= 0 && !timing.AvoidSystemUpdate)
+            if (timer <= 0)
             {
                 Log("Still not in the game, initiating rescue protocol!");
                 while (!await IsOnOverworldTitle(token).ConfigureAwait(false) && !await IsInBattle(token).ConfigureAwait(false))

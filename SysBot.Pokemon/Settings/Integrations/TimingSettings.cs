@@ -76,7 +76,4 @@ public class TimingSettings
 
     [Category(Misc), Description("Time to wait after each keypress when navigating Switch menus or entering Link Code.")]
     public int KeypressTime { get; set; }
-
-    [Category(Misc), Description("Enable this to decline incoming system updates.")]
-    public bool AvoidSystemUpdate { get; set; }
 }

@@ -195,6 +195,73 @@ public abstract class PokeRoutineExecutor<T>(IConsoleBotManaged<IConsoleConnecti
         return dismissed;
     }
 
+    public const ulong LibAppletPlayerSelectID = 0x0100000000001007; // Profile picker applet shown before a game launches.
+
+    private enum LaunchState { Nothing, ProfilePicker, GameRunning }
+
+    // sys-botbase reports 0000000000000000 when no game is running.
+    private static bool IsNoTitle(string titleID) => titleID.Trim().Trim('0').Length == 0;
+
+    private async Task<LaunchState> GetLaunchState(CancellationToken token)
+    {
+        var title = await SwitchConnection.GetTitleID(token).ConfigureAwait(false);
+        if (!IsNoTitle(title))
+            return LaunchState.GameRunning;
+        if (await SwitchConnection.IsProgramRunning(LibAppletPlayerSelectID, token).ConfigureAwait(false))
+            return LaunchState.ProfilePicker;
+        return LaunchState.Nothing;
+    }
+
+    private async Task<LaunchState> WaitForLaunchState(int timeoutMs, CancellationToken token)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            var state = await GetLaunchState(token).ConfigureAwait(false);
+            if (state != LaunchState.Nothing || sw.ElapsedMilliseconds >= timeoutMs)
+                return state;
+            await Task.Delay(0_250, token).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Launches the selected game from the Home menu. Menus can go in the order: Update Prompt -> Profile -> Starts Game.
+    /// After pressing A, if neither the game's title ID nor the profile picker shows up, we assume the system update
+    /// prompt is on screen and decline it with DUP + A. If the profile picker shows, A selects the profile.
+    /// </summary>
+    protected async Task LaunchGameFromHome(TimingSettings timing, CancellationToken token)
+    {
+        var title = await SwitchConnection.GetTitleID(token).ConfigureAwait(false);
+        if (!IsNoTitle(title))
+        {
+            Log($"Game ({title}) is still running, resuming it instead of launching.");
+            await Click(A, 0_600, token).ConfigureAwait(false);
+            return;
+        }
+
+        var waitMs = 3_000 + timing.ExtraTimeLoadProfile;
+        await Click(A, 0_250, token).ConfigureAwait(false);
+        var state = await WaitForLaunchState(waitMs, token).ConfigureAwait(false);
+
+        if (state == LaunchState.Nothing)
+        {
+            Log("Looks like a system update prompt opened. Declining it...");
+            await Click(DUP, 0_600, token).ConfigureAwait(false);
+            await Click(A, 0_250, token).ConfigureAwait(false);
+            state = await WaitForLaunchState(waitMs, token).ConfigureAwait(false);
+        }
+
+        if (state == LaunchState.ProfilePicker)
+        {
+            Log("Profile picker detected, selecting profile.");
+            await Click(A, 0_600, token).ConfigureAwait(false);
+        }
+        else if (state == LaunchState.Nothing)
+        {
+            Log("Game still hasn't launched after declining the update prompt.");
+        }
+    }
+
     protected async Task<PokeTradeResult> CheckPartnerReputation(PokeRoutineExecutor<T> bot, PokeTradeDetail<T> poke, ulong TrainerNID, string TrainerName,
         TradeAbuseSettings AbuseSettings, CancellationToken token)
     {
