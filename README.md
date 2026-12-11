@@ -31,6 +31,8 @@ Fork of [Manu098vm](https://github.com/Manu098vm)'s [ManuBot.NET](https://github
 
 Please refer to the [Wiki](https://github.com/Omni-KingZeno/ZenBot.NET/wiki) for detailed configurations and troubleshooting guides.
 
+[<img src="https://canary.discordapp.com/api/guilds/1581074858270523495/widget.png?style=banner2">](https://discord.gg/56cWRKEAX3)
+
 Special thanks to [notzyro](https://github.com/zyro670), [santacrab2](https://github.com/santacrab2/), and [9Bitdo](https://github.com/9bitdo/) for their help with the original code, updates, and ongoing support.
 
 ## SysBot.Base:
