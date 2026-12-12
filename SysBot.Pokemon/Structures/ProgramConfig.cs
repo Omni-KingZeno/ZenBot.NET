@@ -16,7 +16,7 @@ public class ProgramConfig : BotList<PokeBotState>
 
     public int Width { get; set; }
     public int Height { get; set; }
-    public static Version Version { get; } = new Version(5, 9, 1);
+    public static Version Version { get; } = new Version(5, 9, 2);
 
     /// <summary>
     /// Returns the effective profile name for a bot (defaults to its game mode name if not explicitly set).
