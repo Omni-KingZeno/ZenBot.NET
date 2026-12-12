@@ -1,5 +1,6 @@
 # ZenBot.NET
 ![License](https://img.shields.io/badge/License-AGPLv3-blue.svg)
+![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/Omni-KingZeno/ZenBot.NET/total)
 
 Fork of [Manu098vm](https://github.com/Manu098vm)'s [ManuBot.NET](https://github.com/Manu098vm/ManuBot.NET) fork of [kwsch](https://github.com/kwsch)'s [SysBot.NET](https://github.com/kwsch/SysBot.NET). 
 
