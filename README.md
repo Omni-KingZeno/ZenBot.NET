@@ -4,6 +4,8 @@
 
 Fork of [Manu098vm](https://github.com/Manu098vm)'s [ManuBot.NET](https://github.com/Manu098vm/ManuBot.NET) fork of [kwsch](https://github.com/kwsch)'s [SysBot.NET](https://github.com/kwsch/SysBot.NET). 
 
+[<img src="https://canary.discordapp.com/api/guilds/1581074858270523495/widget.png?style=banner2">](https://discord.gg/56cWRKEAX3)
+
 **For a list of this fork’s features:**
 * Game Mode selector (LGPE / SwSh / BDSP / PLA / SV / LZA) available in Hub settings
 * WinForm executable compatible with Dark Mode (choose between Light, Dark, or System)
@@ -31,8 +33,6 @@ Fork of [Manu098vm](https://github.com/Manu098vm)'s [ManuBot.NET](https://github
 * View a paginated list of available wondercards for the current game and trade Mystery Gift Pokémon generated from them using the MysteryGiftModule
 
 Please refer to the [Wiki](https://github.com/Omni-KingZeno/ZenBot.NET/wiki) for detailed configurations and troubleshooting guides.
-
-[<img src="https://canary.discordapp.com/api/guilds/1581074858270523495/widget.png?style=banner2">](https://discord.gg/56cWRKEAX3)
 
 Special thanks to [notzyro](https://github.com/zyro670), [santacrab2](https://github.com/santacrab2/), and [9Bitdo](https://github.com/9bitdo/) for their help with the original code, updates, and ongoing support.
 
