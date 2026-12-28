@@ -4,6 +4,9 @@ using PKHeX.Core;
 using SysBot.Pokemon;
 using Xunit;
 
+// Several test classes mutate shared static state (StringsUtil allow-list, AutoLegalityWrapper); run sequentially.
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
+
 namespace SysBot.Tests;
 
 public class StringTests
