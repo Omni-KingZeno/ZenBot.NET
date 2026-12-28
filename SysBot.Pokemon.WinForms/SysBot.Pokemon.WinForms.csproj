@@ -31,7 +31,6 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <PublishTrimmed>false</PublishTrimmed>
     <SelfContained>false</SelfContained>
   </PropertyGroup>

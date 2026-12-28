@@ -598,7 +598,7 @@ public class PokeHubTests
         parsedDaniel.TID7.Should().Be("467696");
         parsedDaniel.SID7.Should().Be("2781");
         parsedDaniel.Pokemon.OriginalTrainerName.Should().Be("pkmgg.com");
-        parsedDaniel.FormatLogSummary().Should().Be("Surprise Trade partner: Daniel (TID: 467696, SID: 2781, Language: English) \u2014 sending Vaporeon");
+        parsedDaniel.FormatLogSummary().Should().Be("Surprise Trade partner: Daniel (TID: 467696, SID: 2781, Language: English) Sending: Vaporeon");
 
         // Non-ASCII partner names + Gen 9 species (verifies internal-to-National mapping through PK9).
         var cases = new (string Name, LanguageID Lang, uint ID32, string TID7, string SID7, Species Mon)[]

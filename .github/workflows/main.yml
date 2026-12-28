@@ -2,9 +2,9 @@ name: Windows
 
 on:
   push:
-    branches: [ "ZenBot" ]
+    branches: [ "ZenBot", "AllInOne" ]
   pull_request:
-    branches: [ "ZenBot" ]
+    branches: [ "ZenBot", "AllInOne" ]
 
 permissions:
   contents: write
@@ -18,6 +18,10 @@ jobs:
         configuration: [Release]
 
     runs-on: windows-latest
+
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      artifact_name: ${{ steps.rename.outputs.artifact_name }}
 
     env:
       Solution_Name: SysBot.NET.slnX
@@ -60,7 +64,6 @@ jobs:
         --runtime win-x64
         --self-contained false
         /p:PublishSingleFile=true
-        /p:IncludeAllContentForSelfExtract=true
         /p:PublishTrimmed=false
         /p:DebugType=portable
         /p:OutputPath=bin\Release\net10.0-windows\
@@ -68,27 +71,64 @@ jobs:
         /p:AssemblyVersion=${{ steps.version.outputs.number }}
         /p:FileVersion=${{ steps.version.outputs.number }}
 
+    - name: Rename executable for branch
+      id: rename
+      shell: pwsh
+      run: |
+        $pubDir = "SysBot.Pokemon.WinForms/bin/Release/net10.0-windows/publish"
+        $branch = "${{ github.base_ref || github.ref_name }}"
+        $targetName = if ($branch -eq "AllInOne") { "SysBot-AIO.exe" } else { "SysBot.exe" }
+        $exe = Get-ChildItem "$pubDir/*.exe" | Select-Object -First 1
+        if (-not $exe) {
+          Write-Error "No published .exe found in $pubDir"
+          exit 1
+        }
+        if ($exe.Name -ne $targetName) {
+          Move-Item -Force $exe.FullName (Join-Path $pubDir $targetName)
+        }
+        $artifactName = if ($branch -eq "AllInOne") { "SysBot.Pokemon.WinForms-AIO" } else { "SysBot.Pokemon.WinForms" }
+        echo "artifact_name=$artifactName" >> $env:GITHUB_OUTPUT
+
     - name: Upload Application
       uses: actions/upload-artifact@v7
       with:
-        name: SysBot.Pokemon.WinForms
+        name: ${{ steps.rename.outputs.artifact_name }}
         path: SysBot.Pokemon.WinForms\bin\Release\net10.0-windows\publish\*.exe
 
+  release:
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/ZenBot' || github.ref == 'refs/heads/AllInOne')
+    runs-on: windows-latest
+    concurrency:
+      group: github-release
+      cancel-in-progress: false
+    steps:
+    - name: Download Application
+      uses: actions/download-artifact@v7
+      with:
+        name: ${{ needs.build.outputs.artifact_name }}
+        path: publish
+
     - name: Create or update release
-      if: github.event_name == 'push' && github.ref == 'refs/heads/ZenBot'
       shell: pwsh
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_REPO: ${{ github.repository }}
       run: |
-        $tag = "${{ steps.version.outputs.tag }}"
-        $files = Get-ChildItem "SysBot.Pokemon.WinForms/bin/Release/net10.0-windows/publish/*.exe" | ForEach-Object { $_.FullName }
+        $tag = "${{ needs.build.outputs.tag }}"
+        $file = Get-ChildItem "publish/*.exe" | Select-Object -First 1
+        if (-not $file) {
+          Write-Error "No .exe found in publish/"
+          exit 1
+        }
+        $filePath = $file.FullName
 
         gh release view $tag *> $null
         if ($LASTEXITCODE -eq 0) {
-          Write-Host "Release $tag exists - replacing exe."
-          gh release upload $tag $files --clobber
+          Write-Host "Release $tag exists - uploading $($file.Name)."
+          gh release upload $tag $filePath --clobber
         } else {
-          Write-Host "No release for $tag - creating it."
-          gh release create $tag $files --title "Release $tag" --generate-notes --target ${{ github.sha }}
+          Write-Host "No release for $tag - creating it with $($file.Name)."
+          gh release create $tag $filePath --title "Release $tag" --generate-notes --target ${{ github.sha }}
         }
         if ($LASTEXITCODE -ne 0) { exit 1 }
