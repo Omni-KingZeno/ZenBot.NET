@@ -13,6 +13,7 @@ public static class UpdateManager
     private const string ApiUrl = "https://api.github.com/repos/Omni-KingZeno/ZenBot.NET/releases/latest";
     private const string ReleasePageUrl = "https://github.com/Omni-KingZeno/ZenBot.NET/releases/latest";
     private const string UserAgent = "ZenBot.NET-UpdateCheck";
+    private const string AssetName = "SysBot.exe";
 
     private sealed record GitHubAsset(
         [property: JsonPropertyName("name")] string Name,
@@ -70,9 +71,8 @@ public static class UpdateManager
             return new(true, null, ReleasePageUrl, null);
         }
 
-        // Adjust this filter to match your actual asset naming convention
         string? assetUrl = release.Assets
-            .FirstOrDefault(a => a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(a => a.Name.Equals(AssetName, StringComparison.OrdinalIgnoreCase))
             ?.BrowserDownloadUrl;
 
         Version currentVersion = ProgramConfig.Version;
